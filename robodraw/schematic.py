@@ -568,6 +568,7 @@ class Drawing:
         style.setdefault("edgecolor", darken_color(style["facecolor"]))
         style.setdefault("linewidth", 1)
         style.setdefault("radius", 0.25)
+        style.setdefault("clip_on", False)
         ((x, y),) = self._project_coos(
             [coo],
             style,
@@ -1089,6 +1090,7 @@ class Drawing:
                 cooa, coob, preset=(), **(style | arrowhead), project=False
             )
 
+        style.setdefault("clip_on", False)
         line = mpl.lines.Line2D([xa, xb], [ya, yb], **style)
         self.ax.add_artist(line)
 
@@ -1410,6 +1412,7 @@ class Drawing:
             inverse(arrow_x, -arrow_y),
         ]
 
+        style.setdefault("clip_on", False)
         line = mpl.lines.Line2D(*zip(*(aa, ab, ac)), **style)
         self.ax.add_artist(line)
         for x, y in [aa, ab, ac]:
@@ -1497,6 +1500,7 @@ class Drawing:
             path.extend((control_pts[N - 2, "r"], coos[N - 1]))
             moves.extend((Path.CURVE3, Path.CURVE3))
 
+        style.setdefault("clip_on", False)
         curve = mpl.patches.PathPatch(Path(path, moves), **style)
         self.ax.add_patch(curve)
 
@@ -1546,6 +1550,7 @@ class Drawing:
         path.append(coos[0])
         moves.append(Path.CLOSEPOLY)
 
+        style.setdefault("clip_on", False)
         curve = mpl.patches.PathPatch(Path(path, moves), **style)
         self.ax.add_patch(curve)
 
@@ -1637,6 +1642,7 @@ class Drawing:
             moves.append(Path.CURVE4)
             moves.append(Path.CURVE4)
 
+        style.setdefault("clip_on", False)
         curve = mpl.patches.PathPatch(Path(path, moves), **style)
         self.ax.add_patch(curve)
 
@@ -1757,6 +1763,7 @@ class Drawing:
 
         N = len(coos)
         moves = [Path.MOVETO] + [Path.CURVE4] * (N - 1)
+        style.setdefault("clip_on", False)
         curve = mpl.patches.PathPatch(Path(coos, moves), **style)
         self.ax.add_patch(curve)
         for coo in coos:
@@ -1819,6 +1826,7 @@ class Drawing:
             .scale(self._project_xscale, self._project_yscale)
             .translate(sx, sy)
         )
+        style.setdefault("clip_on", False)
         arc = mpl.patches.Arc(
             c0,
             diam / flatness,

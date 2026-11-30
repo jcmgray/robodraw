@@ -69,6 +69,20 @@ def test_element_smoke_adds_artist(name, drawing):
     assert _n_artists(drawing) > before
 
 
+@pytest.mark.parametrize("name", sorted(ELEMENT_CALLS))
+def test_element_not_clipped_by_default(name, drawing):
+    # elements at the drawing edge should not lose half their linewidth
+    ELEMENT_CALLS[name](drawing)
+    artists = [*drawing.ax.patches, *drawing.ax.lines, *drawing.ax.texts]
+    assert all(not a.get_clip_on() for a in artists)
+
+
+def test_element_clip_on_kwarg_respected(drawing):
+    drawing.line((0, 0), (1, 1), clip_on=True)
+    (line,) = drawing.ax.lines
+    assert line.get_clip_on()
+
+
 def test_grid3d_smoke():
     d = Drawing()
     d.cube((0, 0, 0))  # establish 3D bounds so no warning
