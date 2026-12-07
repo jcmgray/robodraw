@@ -232,17 +232,62 @@ def test_boundary_patch_transforms_applied_once(
     )
 
 
-def test_patch_can_use_screen_coordinates():
-    coos = [(0, 0), (2, 0), (1, 1)]
+def _screen_geometry(ax):
+    return (
+        [
+            p.get_path().transformed(p.get_patch_transform()).vertices
+            for p in ax.patches
+        ]
+        + [ln.get_xydata() for ln in ax.lines]
+        + [(*t.get_position(), t.get_rotation()) for t in ax.texts]
+    )
+
+
+def _zorders(ax):
+    return [a.get_zorder() for a in (*ax.patches, *ax.lines, *ax.texts)]
+
+
+@pytest.mark.parametrize(
+    "method,args,kwargs",
+    [
+        ("text", ((1, 1), "a"), {}),
+        ("text_between", ((0, 0), (2, 1), "a"), {}),
+        ("circle", ((1, 1),), {}),
+        ("wedge", ((1, 1), 0, 90), {}),
+        ("dot", ((1, 1),), {}),
+        ("regular_polygon", ((1, 1),), {}),
+        ("marker", ((1, 1),), {}),
+        ("square", ((1, 1),), {}),
+        ("star", ((1, 1),), {}),
+        ("cross", ((1, 1),), {}),
+        ("line", ((0, 0), (2, 1)), {}),
+        ("line", ((0, 0), (2, 1)), {"text": "a", "arrowhead": True}),
+        ("line_offset", ((0, 0), (2, 1), 0.2), {}),
+        ("line_offset", ((0, 0), (2, 1), 0.2), {"text": "a"}),
+        ("zigzag", ((0, 0), (2, 1)), {}),
+        ("arrowhead", ((0, 0), (2, 1)), {}),
+        ("rectangle", ((0, 0), (2, 1)), {}),
+        ("curve", ([(0, 0), (2, 0), (1, 1)],), {}),
+        ("shape", ([(0, 0), (2, 0), (1, 1)],), {}),
+        ("patch", ([(0, 0), (2, 0), (1, 1)],), {}),
+        ("patch_around", ([(0, 0), (2, 0), (1, 1)],), {}),
+        ("bezier", ([(0, 0), (1, 1), (2, 1), (3, 0)],), {}),
+        ("patch_around_circles", ((0, 0), 0.3, (2, 1), 0.3), {}),
+    ],
+)
+def test_project_false_uses_screen_coordinates(method, args, kwargs):
     expected = Drawing()
-    expected.patch(coos)
+    getattr(expected, method)(*args, **kwargs)
     d = Drawing(xscale=1.5, yscale=0.75)
     with d.translate(5, -2), d.translate_screen(3, 4):
-        d.patch(coos, project=False)
-    np.testing.assert_allclose(
-        d.ax.patches[0].get_path().vertices,
-        expected.ax.patches[0].get_path().vertices,
-    )
+        getattr(d, method)(*args, project=False, **kwargs)
+    got = _screen_geometry(d.ax)
+    want = _screen_geometry(expected.ax)
+    assert len(got) == len(want) > 0
+    for g, w in zip(got, want):
+        assert np.asarray(g) == pytest.approx(np.asarray(w))
+    assert d.bounds() == pytest.approx(expected.bounds())
+    assert _zorders(d.ax) == pytest.approx(_zorders(expected.ax))
 
 
 @pytest.mark.parametrize("extend", [0.0, 0.5])

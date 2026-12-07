@@ -409,7 +409,8 @@ class Drawing:
     ):
         """Possibly project sequence of coordinates and inject zorder."""
         if not project:
-            # allow disabling via kwarg
+            # screen coordinates are ordered like 2d ones
+            style.setdefault("zorder", zorder_delta)
             return coos
 
         if zorder_aggregate == "mean":
@@ -485,11 +486,16 @@ class Drawing:
             projected onto the 2D plane, and a z-order will be assigned.
         text : str
             The text to place.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the text.
         kwargs
             Specific style options passed to ``matplotlib.axes.Axes.text``.
         """
+        project = kwargs.pop("project", True)
+
         style = parse_style_preset(self.presets, preset, **kwargs)
         style.setdefault("color", self.drawcolor)
         style.setdefault("horizontalalignment", "center")
@@ -499,6 +505,7 @@ class Drawing:
             [coo],
             style,
             zorder_delta=style.pop("zorder_delta", 0.02),
+            project=project,
         )
         self.ax.text(x, y, text, **style)
         self._adjust_lims(x, y)
@@ -521,6 +528,9 @@ class Drawing:
             Shorten the implicit line by this *absolute* amount at each end.
             If a tuple, the first value is the start shortening, the second the
             end shortening.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the text.
         kwargs
@@ -646,6 +656,9 @@ class Drawing:
         coo : tuple[int, int] or tuple[int, int, int]
             The 2D or 3D coordinate of the circle. If 3D, the coordinate will
             be projected onto the 2D plane, and a z-order will be assigned.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the circle.
         kwargs
@@ -677,6 +690,9 @@ class Drawing:
             The angle in degrees of the first edge of the wedge.
         theta2 : float
             The angle in degrees of the second edge of the wedge.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the wedge.
         kwargs
@@ -707,6 +723,9 @@ class Drawing:
         coo : tuple[int, int] or tuple[int, int, int]
             The 2D or 3D coordinate of the dot. If 3D, the coordinate will
             be projected onto the 2D plane, and a z-order will be assigned.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the dot.
         kwargs
@@ -730,6 +749,9 @@ class Drawing:
             The number of sides of the polygon.
         orientation : float, optional
             The orientation of the polygon in radians. Default is 0.0.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the polygon.
         kwargs
@@ -749,6 +771,8 @@ class Drawing:
         self._adjust_lims_for_marker(x, y, style["radius"])
 
     def star(self, coo, preset=None, **kwargs):
+        project = kwargs.pop("project", True)
+
         style = parse_style_preset(self.presets, preset, **kwargs)
         radius = style.pop("radius", 0.1)
         npoint = style.pop("npoint", 9)
@@ -758,6 +782,7 @@ class Drawing:
             [coo],
             style,
             zorder_delta=style.pop("zorder_delta", 0.01),
+            project=project,
         )
 
         for i in range(npoint):
@@ -786,6 +811,9 @@ class Drawing:
             be projected onto the 2D plane, and a z-order will be assigned.
         marker : str, optional
             The marker shape to draw. One of ``"o.v^<>sDphH8"``.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the marker.
         kwargs
@@ -1091,6 +1119,9 @@ class Drawing:
             dict, it is passed as keyword arguments to the arrowhead method.
         text_between : str, optional
             Add text along the line.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the line.
         kwargs
@@ -1217,11 +1248,16 @@ class Drawing:
         relative : bool, optional
             If ``True`` (the default), then ``offset`` is taken as a fraction
             of the line length, else in absolute units.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the line.
         kwargs
             Specific style options passed to ``curve``.
         """
+        project = kwargs.pop("project", True)
+
         style = parse_style_preset(self.presets, preset, **kwargs)
         style.setdefault("arrowhead", None)
         style.setdefault("text", None)
@@ -1235,6 +1271,7 @@ class Drawing:
             style,
             zorder_delta=style.pop("zorder_delta", 0.0),
             zorder_aggregate=style.pop("zorder_aggregate", "mean"),
+            project=project,
         )
 
         # from here on the coordinates are already in projected screen space
@@ -1341,11 +1378,16 @@ class Drawing:
             Shorten the zigzag by this *absolute* amount at each end. If a
             tuple, the first value is the start shortening, the second the end
             shortening.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the line.
         kwargs
             Specific style options passed to ``Drawing.curve``.
         """
+        project = kwargs.pop("project", True)
+
         style = parse_style_preset(self.presets, preset, **kwargs)
 
         w = style.pop("width", "auto")
@@ -1362,6 +1404,7 @@ class Drawing:
             style,
             zorder_delta=style.pop("zorder_delta", 0.0),
             zorder_aggregate=style.pop("zorder_aggregate", "mean"),
+            project=project,
         )
 
         f, b = get_rotator_and_inverse((xa, ya), (xb, yb))
@@ -1415,6 +1458,9 @@ class Drawing:
         relative : bool or float, optional
             If True, the the `width` and `length` parameters are scaled as
             `total_line_length ** relative`.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the arrowhead, including the above
             options.
@@ -1486,6 +1532,9 @@ class Drawing:
             Shorten the first and last segments by this distance, measured in
             the supplied coordinates before projection. A tuple gives separate
             distances for the start and end.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the curve.
         kwargs
@@ -1568,6 +1617,9 @@ class Drawing:
         ----------
         coos : sequence of coordinates
             The coordinates of the corners' of the shape.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the shape.
         kwargs
@@ -1578,6 +1630,8 @@ class Drawing:
         Drawing.patch
         """
         from matplotlib.path import Path
+
+        project = kwargs.pop("project", True)
 
         style = parse_style_preset(self.presets, preset, **kwargs)
         if "color" in style:
@@ -1592,6 +1646,7 @@ class Drawing:
             style,
             zorder_delta=style.pop("zorder_delta", 0.0),
             zorder_aggregate=style.pop("zorder_aggregate", "mean"),
+            project=project,
         )
 
         path = [coos[0]]
@@ -1641,7 +1696,7 @@ class Drawing:
             The smoothing factor, the higher the smoother. The default is
             0.5.
         project : bool, optional
-            Apply projection, scaling and translation. Set to False if the
+            Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the patch.
@@ -1719,11 +1774,16 @@ class Drawing:
             the same length as ``coos``. Default is 0.0.
         resolution : int, optional
             The number of points to use pad around each point. Default is 12.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the patch.
         kwargs
             Specific style options passed to ``matplotlib.patches.PathPatch``.
         """
+        project = kwargs.pop("project", True)
+
         style = parse_style_preset(self.presets, preset, **kwargs)
         radius = style.pop("radius", 0.0)
         resolution = style.pop("resolution", 12)
@@ -1738,6 +1798,7 @@ class Drawing:
             # default to min so the patch appears *just*
             # behind the elements its meant to highlight
             zorder_aggregate=style.pop("zorder_aggregate", "min"),
+            project=project,
         )
 
         expanded_pts = []
@@ -1769,12 +1830,17 @@ class Drawing:
         ----------
         coos : sequence[tuple[int, int]] or sequence[tuple[int, int, int]]
             The coordinates of the points to draw the bezier curve around.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the bezier curve.
         kwargs
             Specific style options passed to ``matplotlib.patches.PathPatch``.
         """
         from matplotlib.path import Path
+
+        project = kwargs.pop("project", True)
 
         style = parse_style_preset(self.presets, preset, **kwargs)
         if "color" in style:
@@ -1811,6 +1877,7 @@ class Drawing:
             style,
             zorder_delta=style.pop("zorder_delta", 0.0),
             zorder_aggregate=style.pop("zorder_aggregate", "mean"),
+            project=project,
         )
 
         N = len(coos)
@@ -1938,6 +2005,9 @@ class Drawing:
         pinch : bool or float, optional
             If or how much to pinch the patch in between the circles.
             Default is to match the padding.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the patch.
         kwargs
@@ -1947,6 +2017,8 @@ class Drawing:
         --------
         Drawing.patch
         """
+        project = kwargs.pop("project", True)
+
         style = parse_style_preset(self.presets, preset, **kwargs)
         style.setdefault("smoothing", 1.0)
 
@@ -1958,6 +2030,7 @@ class Drawing:
             style,
             zorder_delta=style.pop("zorder_delta", -0.01),
             zorder_aggregate=style.pop("zorder_aggregate", "min"),
+            project=project,
         )
 
         forward, inverse = get_rotator_and_inverse(cooa, coob)
