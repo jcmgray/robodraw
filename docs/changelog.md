@@ -8,6 +8,7 @@ Release notes are maintained on the [GitHub releases page](https://github.com/jc
 
 - Add [`color_oklch`](#color_oklch), [`color_okhsl`](#color_okhsl) and [`color_okhsv`](#color_okhsv) for choosing colors with inputs in `[0, 1]`. They return RGB colors ready to use with matplotlib.
 - Allow [`Drawing.translate`](#Drawing.translate) to set a permanent offset when called directly. Using it in a `with` block still gives a temporary offset.
+- Add [`Drawing.project`](#Drawing.project), which gives the screen position of a 2D or 3D coordinate, and [`Drawing.bounds`](#Drawing.bounds), which gives the screen space bounding box of everything drawn so far. Bounds are now tracked with an external `ax` too, while its limits are still left alone.
 - Use a subtler default grid color and opacity for dark backgrounds.
 - Add a broad test suite, contribution and development guides, and a code of conduct.
 - Add a tool to turn changelog references into links for github release notes.

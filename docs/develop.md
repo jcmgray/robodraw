@@ -18,10 +18,9 @@ Things to check if new functionality is added:
    **do not** compare rendered images. Assert instead on the matplotlib
    artists added to `d.ax` (e.g. `d.ax.patches`, `d.ax.lines`,
    `d.ax.texts`).
-2. Reuse the `Drawing`'s own `_2d_project` / `_3d_project` helpers to
-   compute expected positions, rather than hardcoding projected
-   coordinates. This keeps the tests robust against changes to the
-   projection math.
+2. Reuse the `Drawing`'s own `project` method to compute expected
+   positions, rather than hardcoding projected coordinates. This keeps
+   the tests robust against changes to the projection math.
 3. Tests that depend on `scipy` should use `pytest.importorskip("scipy")`
    — `scipy` is not in the `test` env, so a skip there is expected, not
    a failure.

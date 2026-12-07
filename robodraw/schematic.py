@@ -219,24 +219,6 @@ class Drawing:
         )
 
     def _3d_project(self, x, y, z):
-        if self._3d_xmin is None:
-            self._3d_xmin = self._3d_xmax = x
-        else:
-            self._3d_xmin = min(self._3d_xmin, x)
-            self._3d_xmax = max(self._3d_xmax, x)
-
-        if self._3d_ymin is None:
-            self._3d_ymin = self._3d_ymax = y
-        else:
-            self._3d_ymin = min(self._3d_ymin, y)
-            self._3d_ymax = max(self._3d_ymax, y)
-
-        if self._3d_zmin is None:
-            self._3d_zmin = self._3d_zmax = z
-        else:
-            self._3d_zmin = min(self._3d_zmin, z)
-            self._3d_zmax = max(self._3d_zmax, z)
-
         if self._projection == "orthographic":
             return orthographic_project(
                 x,
@@ -350,6 +332,73 @@ class Drawing:
         finally:
             self._screen_offset = (ox, oy)
 
+    def project(self, coo):
+        """Find where a coordinate is drawn on screen.
+
+        This applies the current :meth:`translate` offset, then the
+        projection and scaling, then the current :meth:`translate_screen`
+        offset, the same as for any element drawn at ``coo``. Nothing is
+        drawn and the drawing's bounds are not changed.
+
+        Parameters
+        ----------
+        coo : tuple[float, float] or tuple[float, float, float]
+            The 2D or 3D coordinate to project.
+
+        Returns
+        -------
+        x, y : float
+            The screen coordinate.
+
+        Examples
+        --------
+        Find the screen angle of a bond in a 3D drawing::
+
+            >>> d = Drawing()
+            >>> xa, ya = d.project((0, 0, 0))
+            >>> xb, yb = d.project((1, 0, 1))
+            >>> angle = math.degrees(math.atan2(yb - ya, xb - xa))
+        """
+        if len(coo) == 2:
+            x, y = coo
+            dx, dy, _ = self._offset
+            x, y = self._2d_project(x + dx, y + dy)
+        else:
+            x, y, z = coo
+            dx, dy, dz = self._offset
+            x, y = self._3d_project(x + dx, y + dy, z + dz)
+        sx, sy = self._screen_offset
+        return x + sx, y + sy
+
+    def bounds(self):
+        """Get the screen space bounding box of everything drawn so far.
+
+        This is the region used to set the axes limits, before the small
+        margin is added. It covers the projected coordinates of each element,
+        and the extent of circular markers, but not the rendered size of
+        text.
+
+        Returns
+        -------
+        tuple[float, float, float, float] or None
+            The bounds as ``(xmin, xmax, ymin, ymax)``, or ``None`` if
+            nothing has been drawn yet.
+
+        Examples
+        --------
+        Place a second panel to the right of the first, with a gap::
+
+            >>> d = Drawing()
+            >>> d.circle((0, 0, 0))
+            >>> d.circle((1, 1, 1))
+            >>> xmin, xmax, _, _ = d.bounds()
+            >>> with d.translate_screen(xmax - xmin + 0.5, 0):
+            ...     d.circle((0, 0, 0))
+        """
+        if self._xmin is None:
+            return None
+        return (self._xmin, self._xmax, self._ymin, self._ymax)
+
     def _project_coos(
         self,
         coos,
@@ -372,29 +421,28 @@ class Drawing:
         # else: assume it's a function already
 
         if len(coos[0]) == 2:
-            # 2d specified directly
-            dx, dy, _ = self._offset
-            coos = [(x + dx, y + dy) for x, y in coos]
             style.setdefault("zorder", zorder_delta)
-            projected = [self._2d_project(*coo) for coo in coos]
         else:
-            # assume 3d and project to 2d
             dx, dy, dz = self._offset
-            coos = [(x + dx, y + dy, z + dz) for x, y, z in coos]
-            zm = zorder_aggregate(self._coo_to_zorder(*coo) for coo in coos)
+            coos3d = [(x + dx, y + dy, z + dz) for x, y, z in coos]
+            for x, y, z in coos3d:
+                if self._3d_xmin is None:
+                    self._3d_xmin = self._3d_xmax = x
+                    self._3d_ymin = self._3d_ymax = y
+                    self._3d_zmin = self._3d_zmax = z
+                else:
+                    self._3d_xmin = min(self._3d_xmin, x)
+                    self._3d_xmax = max(self._3d_xmax, x)
+                    self._3d_ymin = min(self._3d_ymin, y)
+                    self._3d_ymax = max(self._3d_ymax, y)
+                    self._3d_zmin = min(self._3d_zmin, z)
+                    self._3d_zmax = max(self._3d_zmax, z)
+            zm = zorder_aggregate(self._coo_to_zorder(*coo) for coo in coos3d)
             style.setdefault("zorder", zm + zorder_delta)
-            projected = [self._3d_project(*coo) for coo in coos]
 
-        sx, sy = self._screen_offset
-        if sx or sy:
-            projected = [(x + sx, y + sy) for x, y in projected]
-        return projected
+        return [self.project(coo) for coo in coos]
 
     def _adjust_lims(self, x, y):
-        if not self.adjust_lims:
-            # if we don't own the figure, we shouldn't adjust the limits
-            return
-
         xchange = ychange = False
         if self._xmin is None or x < self._xmin:
             xchange = True
@@ -411,6 +459,10 @@ class Drawing:
         if self._ymax is None or y > self._ymax:
             ychange = True
             self._ymax = y
+
+        if not self.adjust_lims:
+            # track bounds, but leave the limits of an external axes alone
+            return
 
         if xchange and self._xmin != self._xmax:
             dx = self._xmax - self._xmin

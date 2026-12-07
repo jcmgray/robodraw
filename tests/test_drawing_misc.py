@@ -42,7 +42,8 @@ def test_external_ax_disables_lim_adjustment():
     d.circle((100, 100), radius=1)
     # we don't own the figure, so limits must be left untouched
     assert ax.get_xlim() == xlim_before
-    assert d._xmin is None
+    # but the bounds are still tracked
+    assert d.bounds() == pytest.approx((98.9, 101.1, 98.9, 101.1))
 
 
 def test_external_ax_adjust_lims_can_be_forced():
@@ -84,6 +85,42 @@ def test_translate_nested(drawing):
             assert drawing._offset == (3, 4, 0)
         assert drawing._offset == (1, 1, 0)
     assert drawing._offset == (0, 0, 0)
+
+
+def test_project_2d_applies_translations_and_scale():
+    d = Drawing(xscale=2, yscale=3)
+    with d.translate(1, 2), d.translate_screen(10, 20):
+        assert d.project((1, 1)) == pytest.approx((14.0, 29.0))
+    assert d.project((1, 1)) == pytest.approx((2.0, 3.0))
+
+
+@pytest.mark.parametrize("projection", ["orthographic", "isometric"])
+def test_project_3d_matches_drawn_marker(projection):
+    d = Drawing(projection=projection)
+    with d.translate(1, 2, 3), d.translate_screen(4, 5):
+        xy = d.project((1, 1, 1))
+        d.circle((1, 1, 1))
+    assert tuple(d.ax.patches[-1].center) == pytest.approx(xy)
+    x, y = d._3d_project(2, 3, 4)
+    assert xy == pytest.approx((x + 4, y + 5))
+
+
+def test_project_does_not_change_bounds():
+    d = Drawing()
+    d.project((5, 5, 5))
+    d.project((5, 5))
+    assert d.bounds() is None
+    assert d._3d_xmin is None
+
+
+def test_bounds_track_drawn_elements():
+    d = Drawing()
+    assert d.bounds() is None
+    d.line((0, 0), (2, 1))
+    assert d.bounds() == pytest.approx((0.0, 2.0, 0.0, 1.0))
+    with d.translate_screen(3, 0):
+        d.line((0, 0), (0, -1))
+    assert d.bounds() == pytest.approx((0.0, 3.0, -1.0, 1.0))
 
 
 def test_translate_screen_offsets_then_restores(drawing):
