@@ -2,7 +2,7 @@
 
 import warnings
 from contextlib import contextmanager
-from math import atan2, ceil, cos, degrees, floor, pi, sin, sqrt
+from math import atan2, ceil, copysign, cos, degrees, floor, pi, sin, sqrt
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -1300,12 +1300,17 @@ class Drawing:
         smoothing = style.pop("smoothing", 0.5)
 
         if shorten is not None:
-            # the screen distance each end moves when shortening the chord
+            # the screen distance each end moves when shortening the chord,
+            # keeping the sign so negative values still extend
+            try:
+                start, end = shorten
+            except TypeError:
+                start = end = shorten
             sa, sb = shorten_path([cooa, coob], shorten)
             to_screen = self.project if project else tuple
             shorten = (
-                distance(to_screen(sa), to_screen(cooa)),
-                distance(to_screen(sb), to_screen(coob)),
+                copysign(distance(to_screen(sa), to_screen(cooa)), start),
+                copysign(distance(to_screen(sb), to_screen(coob)), end),
             )
 
         cooa, coob = self._project_coos(
@@ -1337,28 +1342,40 @@ class Drawing:
         xca = min(max(e - h, 0.0), xma)
         xcb = max(min(R - e + h, R), xmb)
 
-        # each end rises towards its control point
-        legs = [(0.0, 0.0), (xca, offset), (xcb, offset), (R, 0.0)]
+        # each end rises towards its control point, or runs along the chord
+        if offset == 0:
+            legs = [(0.0, 0.0), (R, 0.0)]
+        else:
+            legs = [(0.0, 0.0), (xca, offset), (xcb, offset), (R, 0.0)]
         if shorten is not None:
             legs = shorten_path(legs, shorten)
         if shorten_screen is not None:
             legs = shorten_path(legs, shorten_screen)
-        (x0, y0), _, _, (x1, y1) = legs
+        (x0, y0), (x1, y1) = legs[0], legs[-1]
 
-        # each rise is a quadratic bezier, written as a cubic
-        bezier_pts = [
-            (x0, y0),
-            (x0 + 2 / 3 * (xca - x0), y0 + 2 / 3 * (offset - y0)),
-            (xma + 2 / 3 * (xca - xma), offset),
-            (xma, offset),
-            (xma + (xmb - xma) / 3, offset),
-            (xmb - (xmb - xma) / 3, offset),
-            (xmb, offset),
-            (xmb + 2 / 3 * (xcb - xmb), offset),
-            (x1 + 2 / 3 * (xcb - x1), y1 + 2 / 3 * (offset - y1)),
-            (x1, y1),
-        ]
+        if offset == 0:
+            # straight, so keep every point and label between the ends
+            bezier_pts = [(x0 + (x1 - x0) * i / 9, 0.0) for i in range(10)]
+            xma, xmb = max(xma, x0), min(xmb, x1)
+        else:
+            # each rise is a quadratic bezier, written as a cubic
+            bezier_pts = [
+                (x0, y0),
+                (x0 + 2 / 3 * (xca - x0), y0 + 2 / 3 * (offset - y0)),
+                (xma + 2 / 3 * (xca - xma), offset),
+                (xma, offset),
+                (xma + (xmb - xma) / 3, offset),
+                (xmb - (xmb - xma) / 3, offset),
+                (xmb, offset),
+                (xmb + 2 / 3 * (xcb - xmb), offset),
+                (x1 + 2 / 3 * (xcb - x1), y1 + 2 / 3 * (offset - y1)),
+                (x1, y1),
+            ]
         bezier_pts = [inverse(*pt) for pt in bezier_pts]
+
+        # the ends of the straight middle section, for labels
+        coosa = inverse(xma, offset)
+        coosb = inverse(xmb, offset)
 
         if arrowhead is not None and arrowhead is not False:
             if arrowhead is True:
@@ -1374,10 +1391,10 @@ class Drawing:
                 arrowhead["center"] = 0.5
             else:
                 arrow_a, arrow_b = cooml, coomr
-                # map the position on the full line onto the middle section
-                arrowhead["center"] = min(
-                    max(0.0, 0.5 + (center - 0.5) / midlength), 1.0
-                )
+                # the same position on the full line, kept within the
+                # straight section, but sized by the midlength span
+                xc = min(max(center * R, xma), xmb)
+                arrowhead["center"] = (xc - e) / (R - 2 * e)
             self.arrowhead(
                 arrow_a,
                 arrow_b,
@@ -1396,7 +1413,7 @@ class Drawing:
             # don't want to pass full style dict to text_between
             text.setdefault("zorder", style["zorder"])
             text.setdefault("preset", ())
-            self.text_between(cooml, coomr, project=False, **text)
+            self.text_between(coosa, coosb, project=False, **text)
 
         if text_left:
             if isinstance(text_left, str):
@@ -1407,7 +1424,7 @@ class Drawing:
             text_left.setdefault("zorder", style["zorder"])
             text_left.setdefault("preset", ())
             self.text_between(
-                cooml, coomr, center=0.0, project=False, **text_left
+                coosa, coosb, center=0.0, project=False, **text_left
             )
 
         if text_right:
@@ -1419,7 +1436,7 @@ class Drawing:
             text_right.setdefault("zorder", style["zorder"])
             text_right.setdefault("preset", ())
             self.text_between(
-                cooml, coomr, center=1.0, project=False, **text_right
+                coosa, coosb, center=1.0, project=False, **text_right
             )
 
     def zigzag(

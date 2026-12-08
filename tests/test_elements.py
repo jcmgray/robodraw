@@ -273,7 +273,10 @@ def test_line_arrowhead_options(method, source, arrowhead, tip_x):
     assert len(d.ax.lines) == (tip_x is not None) + (method == "line")
     assert len(d.ax.patches) == (method == "line_offset")
     if tip_x is not None:
-        expected_tip = (tip_x, 0.4 if method == "line_offset" else 0.0)
+        expected_tip = (tip_x, 0.0)
+        if method == "line_offset":
+            # kept within the straight section, from 0.625 to 1.375
+            expected_tip = (min(max(tip_x, 0.625), 1.375), 0.4)
         assert d.ax.lines[0].get_xydata()[1] == pytest.approx(expected_tip)
 
 
@@ -441,6 +444,66 @@ def test_line_offset_shortens_towards_anchors(
     # the offset section keeps its shape
     assert xy[2:-2] == pytest.approx(ref_xy[2:-2])
     assert len(d.ax.lines) == int(arrowhead)
+
+
+@pytest.mark.parametrize("center,tip_x", [(0.25, 0.625), (0.5, 1.0)])
+def test_line_offset_arrowhead_and_labels_on_straight_section(center, tip_x):
+    d = Drawing()
+    d.line_offset(
+        (0, 0),
+        (2, 0),
+        0.5,
+        arrowhead={"center": center},
+        text_left="L",
+        text_right="R",
+    )
+    # the bends leave a straight section from 0.625 to 1.375
+    assert d.ax.lines[0].get_xydata()[1] == pytest.approx((tip_x, 1))
+    left, right = (t.get_position() for t in d.ax.texts)
+    assert left == pytest.approx((0.625, 1))
+    assert right == pytest.approx((1.375, 1))
+
+
+@pytest.mark.parametrize("midlength", [0.0, 0.5, 1.0])
+@pytest.mark.parametrize("key", ["shorten", "shorten_screen"])
+def test_line_offset_zero_offset_shortens_along_chord(midlength, key):
+    d = Drawing()
+    d.line_offset((0, 0), (2, 0), 0, midlength=midlength, **{key: 0.1})
+    xy = d.ax.patches[0].get_path().vertices
+    assert xy[0] == pytest.approx((0.1, 0))
+    assert xy[-1] == pytest.approx((1.9, 0))
+    assert xy[:, 1] == pytest.approx(0)
+    assert (np.diff(xy[:, 0]) >= 0).all()
+
+
+def test_line_offset_zero_offset_labels_within_trimmed_ends():
+    d = Drawing()
+    d.line_offset(
+        (0, 0),
+        (2, 0),
+        0,
+        midlength=1,
+        shorten_screen=0.1,
+        arrowhead={"center": 0},
+        text_left="L",
+        text_right="R",
+    )
+    assert d.ax.lines[0].get_xydata()[1] == pytest.approx((0.1, 0))
+    left, right = (t.get_position() for t in d.ax.texts)
+    assert left == pytest.approx((0.1, 0))
+    assert right == pytest.approx((1.9, 0))
+
+
+@pytest.mark.parametrize("amount", [-0.1, (-0.1, 0.2)])
+def test_line_offset_negative_shorten_extends(amount):
+    # in unscaled 2D both forms measure the same distance
+    d1, d2 = Drawing(), Drawing()
+    d1.line_offset((0, 0), (2, 0), 0.5, shorten=amount)
+    d2.line_offset((0, 0), (2, 0), 0.5, shorten_screen=amount)
+    xy1 = d1.ax.patches[0].get_path().vertices
+    xy2 = d2.ax.patches[0].get_path().vertices
+    assert xy1 == pytest.approx(xy2)
+    assert xy1[0, 0] < 0
 
 
 def test_line_shorten_then_shorten_screen():
