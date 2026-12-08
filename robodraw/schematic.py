@@ -373,10 +373,8 @@ class Drawing:
     def bounds(self):
         """Get the screen space bounding box of everything drawn so far.
 
-        This is the region used to set the axes limits, before the small
-        margin is added. It covers the projected coordinates of each element,
-        and the extent of circular markers, but not the rendered size of
-        text.
+        It covers the projected coordinates of each element, and the extent of
+        circular markers, but not the rendered size of text.
 
         Returns
         -------
@@ -525,9 +523,14 @@ class Drawing:
             The position of the text along the line, where 0.0 is the start and
             1.0 is the end. Default is 0.5.
         shorten : float or tuple[float, float], optional
-            Shorten the implicit line by this *absolute* amount at each end.
-            If a tuple, the first value is the start shortening, the second the
-            end shortening.
+            Shorten the implicit line by this distance at each end, measured
+            in the supplied coordinates before projection. If a tuple, the
+            first value is the start shortening, the second the end
+            shortening.
+        shorten_screen : float or tuple[float, float], optional
+            Shorten the implicit line by this distance at each end, measured on
+            screen after projection, for example a marker's radius. Takes the
+            same forms as ``shorten``.
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
@@ -545,9 +548,10 @@ class Drawing:
         style.setdefault("clip_on", False)
         center = style.pop("center", 0.5)
         shorten = style.pop("shorten", None)
+        shorten_screen = style.pop("shorten_screen", None)
 
         if shorten is not None:
-            cooa, coob = shorten_line(cooa, coob, shorten)
+            cooa, coob = shorten_path([cooa, coob], shorten)
 
         (xa, ya), (xb, yb) = self._project_coos(
             [cooa, coob],
@@ -556,6 +560,11 @@ class Drawing:
             zorder_aggregate=style.pop("zorder_aggregate", "mean"),
             project=project,
         )
+
+        if shorten_screen is not None:
+            (xa, ya), (xb, yb) = shorten_path(
+                [(xa, ya), (xb, yb)], shorten_screen
+            )
 
         # compute midpoint
         x = xa * (1 - center) + xb * center
@@ -1108,9 +1117,13 @@ class Drawing:
             coordinates will be projected onto the 2D plane, and a z-order
             will be assigned based on average z-order of the endpoints.
         shorten : float or tuple[float, float], optional
-            Shorten the line by this *absolute* amount at each end. If a tuple,
-            the first value is the start shortening, the second the end
-            shortening.
+            Shorten the line by this distance at each end, measured in the
+            supplied coordinates before projection. If a tuple, the first value
+            is the start shortening, the second the end shortening.
+        shorten_screen : float or tuple[float, float], optional
+            Shorten the line by this distance at each end, measured on screen
+            after projection, for example a marker's radius. Takes the same
+            forms as ``shorten``.
         stretch : float
             Stretch the line by this *relative* factor. 1.0 is no stretch, 0.5
             is half length, 2.0 is double length. Default is 1.0.
@@ -1139,13 +1152,14 @@ class Drawing:
         style.setdefault("text", None)
         stretch = style.pop("stretch", None)
         shorten = style.pop("shorten", None)
+        shorten_screen = style.pop("shorten_screen", None)
         arrowhead = style.pop("arrowhead", None)
         text = style.pop("text")
         text_left = style.pop("text_left", None)
         text_right = style.pop("text_right", None)
 
         if shorten is not None:
-            cooa, coob = shorten_line(cooa, coob, shorten)
+            cooa, coob = shorten_path([cooa, coob], shorten)
 
         (xa, ya), (xb, yb) = self._project_coos(
             [cooa, coob],
@@ -1154,6 +1168,11 @@ class Drawing:
             zorder_aggregate=style.pop("zorder_aggregate", "mean"),
             project=project,
         )
+
+        if shorten_screen is not None:
+            (xa, ya), (xb, yb) = shorten_path(
+                [(xa, ya), (xb, yb)], shorten_screen
+            )
 
         if stretch is not None:
             # stretch around center
@@ -1240,6 +1259,9 @@ class Drawing:
         midlength : float
             The length of the middle straight section, as a fraction of the
             total line length. Default is 0.5.
+        smoothing : float, optional
+            How much to round the two bends, from 0.0 for sharp corners to 1.0
+            for the smoothest. Default is 0.5.
         arrowhead : bool or dict, optional
             Draw an arrowhead at the end of the line. Default is False. If a
             dict, it is passed as keyword arguments to the arrowhead method.
@@ -1248,13 +1270,21 @@ class Drawing:
         relative : bool, optional
             If ``True`` (the default), then ``offset`` is taken as a fraction
             of the line length, else in absolute units.
+        shorten : float or tuple[float, float], optional
+            Shorten each end of the curve by this distance, measured in the
+            supplied coordinates before projection. If a tuple, the first value
+            is the start shortening, the second the end shortening.
+        shorten_screen : float or tuple[float, float], optional
+            Shorten each end of the curve by this distance, measured on screen
+            after projection, for example a marker's radius. Takes the same
+            forms as ``shorten``.
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
         preset : str, optional
             A preset style to use for the line.
         kwargs
-            Specific style options passed to ``curve``.
+            Specific style options passed to ``bezier``.
         """
         project = kwargs.pop("project", True)
 
@@ -1265,6 +1295,18 @@ class Drawing:
         text = style.pop("text")
         text_left = style.pop("text_left", None)
         text_right = style.pop("text_right", None)
+        shorten = style.pop("shorten", None)
+        shorten_screen = style.pop("shorten_screen", None)
+        smoothing = style.pop("smoothing", 0.5)
+
+        if shorten is not None:
+            # the screen distance each end moves when shortening the chord
+            sa, sb = shorten_path([cooa, coob], shorten)
+            to_screen = self.project if project else tuple
+            shorten = (
+                distance(to_screen(sa), to_screen(cooa)),
+                distance(to_screen(sb), to_screen(coob)),
+            )
 
         cooa, coob = self._project_coos(
             [cooa, coob],
@@ -1281,11 +1323,42 @@ class Drawing:
         if relative:
             offset *= R
 
-        endlength = (1 - midlength) / 2
-        cooml = inverse(endlength * R, offset)
-        coomm = inverse(R / 2, offset)
-        coomr = inverse((1 - endlength) * R, offset)
-        curve_pts = [cooa, cooml, coomm, coomr, coob]
+        e = (1 - midlength) / 2 * R
+        cooml = inverse(e, offset)
+        coomr = inverse(R - e, offset)
+
+        # in the rotated frame, each bend straddles its midlength point, with
+        # its control point outwards and where it meets the middle inwards
+        h = smoothing * (1 - midlength) ** 2 * R / 2
+        # keep bends clear of the ends, and the control points outside them
+        gap = smoothing * abs(offset)
+        xma = min(max(e + h, gap), R / 2)
+        xmb = max(min(R - e - h, R - gap), R / 2)
+        xca = min(max(e - h, 0.0), xma)
+        xcb = max(min(R - e + h, R), xmb)
+
+        # each end rises towards its control point
+        legs = [(0.0, 0.0), (xca, offset), (xcb, offset), (R, 0.0)]
+        if shorten is not None:
+            legs = shorten_path(legs, shorten)
+        if shorten_screen is not None:
+            legs = shorten_path(legs, shorten_screen)
+        (x0, y0), _, _, (x1, y1) = legs
+
+        # each rise is a quadratic bezier, written as a cubic
+        bezier_pts = [
+            (x0, y0),
+            (x0 + 2 / 3 * (xca - x0), y0 + 2 / 3 * (offset - y0)),
+            (xma + 2 / 3 * (xca - xma), offset),
+            (xma, offset),
+            (xma + (xmb - xma) / 3, offset),
+            (xmb - (xmb - xma) / 3, offset),
+            (xmb, offset),
+            (xmb + 2 / 3 * (xcb - xmb), offset),
+            (x1 + 2 / 3 * (xcb - x1), y1 + 2 / 3 * (offset - y1)),
+            (x1, y1),
+        ]
+        bezier_pts = [inverse(*pt) for pt in bezier_pts]
 
         if arrowhead is not None and arrowhead is not False:
             if arrowhead is True:
@@ -1313,7 +1386,7 @@ class Drawing:
                 project=False,
             )
 
-        self.curve(curve_pts, preset=(), project=False, **style)
+        self.bezier(bezier_pts, preset=(), project=False, **style)
 
         if text:
             if isinstance(text, str):
@@ -1349,9 +1422,6 @@ class Drawing:
                 cooml, coomr, center=1.0, project=False, **text_right
             )
 
-        for coo in curve_pts:
-            self._adjust_lims(*coo)
-
     def zigzag(
         self,
         cooa,
@@ -1375,9 +1445,13 @@ class Drawing:
             The density of the zig-zags, where 1.0 is the default density
             resulting in approximately 8 zig-zags along the line.
         shorten : float or tuple[float, float], optional
-            Shorten the zigzag by this *absolute* amount at each end. If a
-            tuple, the first value is the start shortening, the second the end
-            shortening.
+            Shorten the zigzag by this distance at each end, measured in the
+            supplied coordinates before projection. If a tuple, the first value
+            is the start shortening, the second the end shortening.
+        shorten_screen : float or tuple[float, float], optional
+            Shorten the zigzag by this distance at each end, measured on screen
+            after projection, for example a marker's radius. Takes the same
+            forms as ``shorten``.
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
@@ -1394,10 +1468,11 @@ class Drawing:
         extend = style.pop("extend", 0.0)
         density = style.pop("density", 1.0)
         shorten = style.pop("shorten", None)
+        shorten_screen = style.pop("shorten_screen", None)
         style.setdefault("smoothing", 0.2)
 
         if shorten is not None:
-            cooa, coob = shorten_line(cooa, coob, shorten)
+            cooa, coob = shorten_path([cooa, coob], shorten)
 
         (xa, ya), (xb, yb) = self._project_coos(
             [cooa, coob],
@@ -1406,6 +1481,11 @@ class Drawing:
             zorder_aggregate=style.pop("zorder_aggregate", "mean"),
             project=project,
         )
+
+        if shorten_screen is not None:
+            (xa, ya), (xb, yb) = shorten_path(
+                [(xa, ya), (xb, yb)], shorten_screen
+            )
 
         f, b = get_rotator_and_inverse((xa, ya), (xb, yb))
         R = f(xb, yb)[0]
@@ -1532,6 +1612,10 @@ class Drawing:
             Shorten the first and last segments by this distance, measured in
             the supplied coordinates before projection. A tuple gives separate
             distances for the start and end.
+        shorten_screen : float or tuple[float, float], optional
+            Shorten the first and last segments by this distance, measured on
+            screen after projection, for example a marker's radius. Takes the
+            same forms as ``shorten``.
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
@@ -1556,15 +1640,10 @@ class Drawing:
         style.setdefault("linewidth", 1.5)
         smoothing = style.pop("smoothing")
         shorten = style.pop("shorten", None)
+        shorten_screen = style.pop("shorten_screen", None)
 
         if shorten is not None:
-            try:
-                start, end = shorten
-            except TypeError:
-                start = end = shorten
-            coos = list(coos)
-            coos[0], _ = shorten_line(coos[0], coos[1], (start, 0))
-            _, coos[-1] = shorten_line(coos[-2], coos[-1], (0, end))
+            coos = shorten_path(coos, shorten)
 
         coos = self._project_coos(
             coos,
@@ -1573,6 +1652,9 @@ class Drawing:
             zorder_delta=style.pop("zorder_delta", 0.0),
             zorder_aggregate=style.pop("zorder_aggregate", "mean"),
         )
+
+        if shorten_screen is not None:
+            coos = shorten_path(coos, shorten_screen)
         N = len(coos)
 
         if N <= 2 or smoothing == 0.0:
@@ -1830,6 +1912,14 @@ class Drawing:
         ----------
         coos : sequence[tuple[int, int]] or sequence[tuple[int, int, int]]
             The coordinates of the points to draw the bezier curve around.
+        shorten : float or tuple[float, float], optional
+            Shorten the first and last anchor lines by this distance, measured
+            in the supplied coordinates before projection. A tuple gives
+            separate distances for the start and end.
+        shorten_screen : float or tuple[float, float], optional
+            Shorten the first and last anchor lines by this distance, measured
+            on screen after projection, for example a marker's radius. Takes
+            the same forms as ``shorten``.
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
@@ -1852,25 +1942,10 @@ class Drawing:
         # match Line2D
         style.setdefault("linewidth", 1.5)
         shorten = style.pop("shorten", None)
+        shorten_screen = style.pop("shorten_screen", None)
 
         if shorten is not None:
-            try:
-                # different shortening for start and end
-                shrt0, shrt1 = shorten
-            except TypeError:
-                # symmetric shortening
-                shrt0 = shrt1 = shorten
-
-            if shrt0:
-                # just move first point
-                coo0, coo1 = coos[0], coos[1]
-                coo0, coo1 = shorten_line(coo0, coo1, (shrt0, 0))
-                coos = (coo0, coo1, *coos[2:])
-            if shrt1:
-                # and just move last point
-                cooa, coob = coos[-2], coos[-1]
-                cooa, coob = shorten_line(cooa, coob, (0, shrt1))
-                coos = (*coos[:-2], cooa, coob)
+            coos = shorten_path(coos, shorten)
 
         coos = self._project_coos(
             coos,
@@ -1879,6 +1954,9 @@ class Drawing:
             zorder_aggregate=style.pop("zorder_aggregate", "mean"),
             project=project,
         )
+
+        if shorten_screen is not None:
+            coos = shorten_path(coos, shorten_screen)
 
         N = len(coos)
         moves = [Path.MOVETO] + [Path.CURVE4] * (N - 1)
@@ -3205,6 +3283,35 @@ def shorten_line(pa, pb, amount):
     ra = (start, *zero_tail)
     rb = (R - end, *zero_tail)
     return inverse(*ra), inverse(*rb)
+
+
+def shorten_path(coos, amount):
+    """Shorten a path by moving its first and last points inwards, along its
+    first and last segments.
+
+    Parameters
+    ----------
+    coos : sequence[tuple[float, ...]]
+        The 2D or 3D points of the path, at least two.
+    amount : float or tuple[float, float]
+        The distance to move each end. If a tuple, the first value is for the
+        start, the second for the end.
+
+    Returns
+    -------
+    list[tuple[float, ...]]
+        The points, with the first and last replaced.
+    """
+    try:
+        start, end = amount
+    except TypeError:
+        start = end = amount
+    coos = list(coos)
+    # both ends from the original points, so a large start can't flip the end
+    first, _ = shorten_line(coos[0], coos[1], (start, 0))
+    _, last = shorten_line(coos[-2], coos[-1], (0, end))
+    coos[0], coos[-1] = first, last
+    return coos
 
 
 def get_control_points(pa, pb, pc, spacing=1 / 3):

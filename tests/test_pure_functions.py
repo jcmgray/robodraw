@@ -31,6 +31,7 @@ from robodraw.schematic import (
     parse_style_preset,
     set_coloring_seed,
     shorten_line,
+    shorten_path,
 )
 
 # --------------------------------------------------------------------------- #
@@ -368,6 +369,28 @@ def test_shorten_line_coincident_endpoints(coo, amount):
     pa, pb = shorten_line(coo, coo, amount)
     assert pa == pytest.approx(coo)
     assert pb == pytest.approx(coo)
+
+
+@pytest.mark.parametrize(
+    "coos,amount",
+    [
+        ([(0.0, 0.0, 0.0), (0.0, 3.0, 4.0)], (1.0, 2.0)),
+        ([(0.0, 0.0), (1.0, 0.0)], (1.2, 0.25)),
+    ],
+)
+def test_shorten_path_two_points_matches_shorten_line(coos, amount):
+    pa, pb = shorten_path(coos, amount)
+    ea, eb = shorten_line(*coos, amount)
+    assert pa == pytest.approx(ea)
+    assert pb == pytest.approx(eb)
+
+
+def test_shorten_path_moves_only_ends():
+    coos = [(0.0, 0.0), (0.0, 2.0), (2.0, 2.0), (2.0, 0.0)]
+    got = shorten_path(coos, 0.5)
+    assert got[0] == pytest.approx((0.0, 0.5))
+    assert got[1:3] == coos[1:3]
+    assert got[-1] == pytest.approx((2.0, 0.5))
 
 
 def test_get_control_points_returns_two_points():

@@ -323,6 +323,137 @@ def test_curve_shortening_2d_preserves_input(container, project):
     np.testing.assert_array_equal(coos, original)
 
 
+@pytest.mark.parametrize("projection", ["orthographic", "isometric"])
+@pytest.mark.parametrize("shorten_screen", [0.2, (0.1, 0.3)])
+@pytest.mark.parametrize(
+    "method,coos",
+    [
+        ("line", [(0, 0, 0), (1, 0.5, 1)]),
+        ("zigzag", [(0, 0, 0), (1, 0.5, 1)]),
+        ("text_between", [(0, 0, 0), (1, 0.5, 1)]),
+        ("curve", [(0, 0, 0), (0, 0, 1), (1, 1, 1)]),
+        ("bezier", [(0, 0, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1)]),
+    ],
+)
+def test_shorten_screen_measured_after_projection(
+    projection, shorten_screen, method, coos
+):
+    d = Drawing(projection=projection, xscale=1.3, yscale=0.7)
+    start, end = (
+        (shorten_screen, shorten_screen)
+        if np.isscalar(shorten_screen)
+        else shorten_screen
+    )
+    screen = np.array([d.project(coo) for coo in coos])
+    first = screen[1] - screen[0]
+    last = screen[-2] - screen[-1]
+    expected_start = screen[0] + start * first / np.linalg.norm(first)
+    expected_end = screen[-1] + end * last / np.linalg.norm(last)
+
+    if method in ("line", "zigzag", "text_between"):
+        args = (*coos, "a") if method == "text_between" else coos
+        getattr(d, method)(*args, shorten_screen=shorten_screen)
+    else:
+        getattr(d, method)(coos, shorten_screen=shorten_screen)
+
+    if method == "text_between":
+        midpoint = (expected_start + expected_end) / 2
+        assert d.ax.texts[0].get_position() == pytest.approx(midpoint)
+        return
+    if method == "line":
+        xy = d.ax.lines[0].get_xydata()
+    else:
+        xy = d.ax.patches[0].get_path().vertices
+    assert xy[0] == pytest.approx(expected_start)
+    assert xy[-1] == pytest.approx(expected_end)
+
+
+@pytest.mark.parametrize("smoothing", [0.0, 0.5, 1.0])
+@pytest.mark.parametrize("midlength", [0.0, 0.5, 1.0])
+def test_line_offset_middle_section_is_straight(smoothing, midlength):
+    d = Drawing()
+    d.line_offset(
+        (0, 0),
+        (2, 0),
+        0.4,
+        relative=False,
+        midlength=midlength,
+        smoothing=smoothing,
+    )
+    xy = d.ax.patches[0].get_path().vertices
+    assert len(xy) == 10
+    assert xy[0] == pytest.approx((0, 0))
+    assert xy[-1] == pytest.approx((2, 0))
+    # each bend straddles its midlength point, within the limits
+    h = smoothing * (1 - midlength) ** 2
+    xm = min(max(1 - midlength + h, smoothing * 0.4), 1)
+    xc = min(max(1 - midlength - h, 0), xm)
+    assert xy[3] == pytest.approx((xm, 0.4))
+    assert xy[6] == pytest.approx((2 - xm, 0.4))
+    # the middle section is straight, at the offset
+    assert xy[3:7, 1] == pytest.approx(0.4)
+    # each rise leaves its end heading for its control point
+    assert xy[1] == pytest.approx(2 / 3 * np.array((xc, 0.4)))
+    assert xy[-2] == pytest.approx((2 - 2 / 3 * xc, 2 / 3 * 0.4))
+
+
+@pytest.mark.parametrize("smoothing", [0.0, 0.5])
+@pytest.mark.parametrize("projection", ["orthographic", "isometric"])
+@pytest.mark.parametrize("arrowhead", [False, True])
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"shorten": (0.1, 0.2)},
+        {"shorten_screen": (0.1, 0.2)},
+        {"shorten": 0.1, "shorten_screen": 0.05},
+    ],
+)
+def test_line_offset_shortens_towards_anchors(
+    projection, arrowhead, kwargs, smoothing
+):
+    a, b = np.array([0.0, 0.0, 0.0]), np.array([1.0, 0.5, 1.0])
+    ref = Drawing(projection=projection, xscale=1.3, yscale=0.7)
+    ref.line_offset(a, b, 0.2, smoothing=smoothing)
+    ref_xy = ref.ax.patches[0].get_path().vertices
+    # bezier vertices are [end, towards corner, control, middle start, ...]
+    pa, pb = ref_xy[0], ref_xy[-1]
+    da = (ref_xy[1] - pa) / np.linalg.norm(ref_xy[1] - pa)
+    db = (ref_xy[-2] - pb) / np.linalg.norm(ref_xy[-2] - pb)
+
+    d = Drawing(projection=projection, xscale=1.3, yscale=0.7)
+    d.line_offset(
+        a, b, 0.2, arrowhead=arrowhead, smoothing=smoothing, **kwargs
+    )
+    xy = d.ax.patches[0].get_path().vertices
+
+    start, end = 0.0, 0.0
+    if "shorten" in kwargs:
+        s0, s1 = np.broadcast_to(kwargs["shorten"], 2)
+        unit = (b - a) / np.linalg.norm(b - a)
+        start += np.linalg.norm(d.project(a + s0 * unit) - pa)
+        end += np.linalg.norm(d.project(b - s1 * unit) - pb)
+    if "shorten_screen" in kwargs:
+        s0, s1 = np.broadcast_to(kwargs["shorten_screen"], 2)
+        start += s0
+        end += s1
+    assert xy[0] == pytest.approx(pa + start * da)
+    assert xy[-1] == pytest.approx(pb + end * db)
+    # the offset section keeps its shape
+    assert xy[2:-2] == pytest.approx(ref_xy[2:-2])
+    assert len(d.ax.lines) == int(arrowhead)
+
+
+def test_line_shorten_then_shorten_screen():
+    a, b = np.array([0.0, 0.0, 0.0]), np.array([1.0, 0.5, 1.0])
+    d = Drawing()
+    d.line(a, b, shorten=(0.1, 0.0), shorten_screen=(0.2, 0.0))
+    unit = (b - a) / np.linalg.norm(b - a)
+    pa, pb = np.array(d.project(a + 0.1 * unit)), np.array(d.project(b))
+    expected = pa + 0.2 * (pb - pa) / np.linalg.norm(pb - pa)
+    assert d.ax.lines[0].get_xydata()[0] == pytest.approx(expected)
+    assert d.ax.lines[0].get_xydata()[-1] == pytest.approx(pb)
+
+
 def test_text_content_and_position(drawing):
     drawing.text((1.0, 2.0), "hello", color="purple", fontsize=20)
     t = drawing.ax.texts[-1]

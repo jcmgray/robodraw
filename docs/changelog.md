@@ -9,7 +9,9 @@ Release notes are maintained on the [GitHub releases page](https://github.com/jc
 - Add [`color_oklch`](#color_oklch), [`color_okhsl`](#color_okhsl) and [`color_okhsv`](#color_okhsv) for choosing colors with inputs in `[0, 1]`. They return RGB colors ready to use with matplotlib.
 - Allow [`Drawing.translate`](#Drawing.translate) to set a permanent offset when called directly. Using it in a `with` block still gives a temporary offset.
 - Add [`Drawing.project`](#Drawing.project), which gives the screen position of a 2D or 3D coordinate, and [`Drawing.bounds`](#Drawing.bounds), which gives the screen space bounding box of everything drawn so far. Bounds are now tracked with an external `ax` too, while its limits are still left alone.
-- Allow `project=False` in most element method that takes 2D coordinates, for drawing directly in screen coordinates.
+- Allow `project=False` in most element methods that take 2D coordinates, for drawing directly in screen coordinates.
+- Lines, offset lines, zigzags, curves, Bezier curves and text between points can now be shortened by a distance measured on screen with `shorten_screen`, for example to stop exactly at the edge of a marker.
+- [`Drawing.line_offset`](#Drawing.line_offset) now draws a straight middle section with rounded bends, set by `midlength` and `smoothing`, and keeps its shape when shortened.
 - Use a subtler default grid color and opacity for dark backgrounds.
 - Add a broad test suite, contribution and development guides, and a code of conduct.
 - Add a tool to turn changelog references into links for github release notes.
@@ -25,6 +27,7 @@ Release notes are maintained on the [GitHub releases page](https://github.com/jc
 - Fix presets causing invalid matplotlib keyword errors in compound elements, or infinite recursion for arrowheads with `reverse="both"`.
 - Make [`Drawing.curve`](#Drawing.curve) shorten its endpoints before projection, matching lines, zigzags and Bezier curves. This changes endpoint positions for shortened curves drawn with projection or scaling.
 - Fix `arrowhead=False` raising an error in `line` and `line_offset`.
+- Fix `line_offset` raising an error when shortened with an arrowhead.
 - Allow [`Drawing.line_offset`](#Drawing.line_offset) with `midlength=0` to draw an arrowhead at the bend.
 - Keep coincident endpoints unchanged when shortening a line, avoiding division by zero in 3D.
 - Fix README image links and API documentation links.
