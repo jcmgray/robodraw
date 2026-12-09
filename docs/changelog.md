@@ -6,7 +6,12 @@ Release notes are maintained on the [GitHub releases page](https://github.com/jc
 
 **Features:**
 
-- Add [`color_oklch`](#color_oklch), [`color_okhsl`](#color_okhsl) and [`color_okhsv`](#color_okhsv) for choosing colors with inputs in `[0, 1]`. They return RGB colors ready to use with matplotlib.
+- Add [`color_oklch`](#color_oklch), [`color_okhsl`](#color_okhsl) and [`color_okhsv`](#color_okhsv) for choosing colors with inputs in `[0, 1]`. They return RGBA colors ready to use with matplotlib.
+- Add [`color_mix`](#color_mix), [`color_average`](#color_average) and [`color_modify`](#color_modify) for blending colors and adjusting their lightness, chroma, hue and alpha in OKLab and OKLCH.
+- Add [`color_hash`](#color_hash), which maps labels such as strings, ints, tuples and sets to stable colors picked in OKHSL.
+- [`hash_to_color`](#hash_to_color) now picks colors in OKHSL, so its colors change slightly. It still returns a hex string and accepts the same options as [`color_hash`](#color_hash).
+- Add [`color_auto`](#color_auto), [`color_darken`](#color_darken), [`color_get`](#color_get) and [`color_jitter`](#color_jitter) as new names for `auto_colors`, `darken_color`, `get_color` and `jitter_color`. The old names still work.
+- [`color_get`](#color_get) (and `get_color`) now always returns an RGBA color, with `alpha` defaulting to 1.
 - Allow [`Drawing.translate`](#Drawing.translate) and [`Drawing.translate_screen`](#Drawing.translate_screen) to set a permanent offset when called directly. Using either in a `with` block still gives a temporary offset.
 - Add [`Drawing.project`](#Drawing.project), which gives the screen position of a 2D or 3D coordinate, and [`Drawing.bounds`](#Drawing.bounds), which gives the screen space bounding box of everything drawn so far. Bounds are now tracked with an external `ax` too, while its limits are still left alone.
 - Allow `project=False` in element methods that take 2D coordinates (including [`Drawing.cup`](#Drawing.cup)), for drawing directly in screen coordinates.

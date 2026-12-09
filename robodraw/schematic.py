@@ -1,8 +1,22 @@
 """Draw 2D and pseudo-3D diagrams programmatically using matplotlib."""
 
+import numbers
+import re
 import warnings
 from contextlib import contextmanager
-from math import atan2, ceil, copysign, cos, degrees, floor, pi, sin, sqrt
+from math import (
+    atan2,
+    cbrt,
+    ceil,
+    copysign,
+    cos,
+    degrees,
+    floor,
+    hypot,
+    pi,
+    sin,
+    sqrt,
+)
 
 import matplotlib as mpl
 import matplotlib.pyplot as plt
@@ -2868,20 +2882,80 @@ _COLORS_DEFAULT = {
 }
 
 
+# matrices from the CSS Color 4 sample code, at full float64 precision, so
+# each forward and inverse pair round trips exactly
+# https://drafts.csswg.org/css-color-4/conversions.js
+_LINEAR_SRGB_TO_XYZ = (
+    (506752 / 1228815, 87881 / 245763, 12673 / 70218),
+    (87098 / 409605, 175762 / 245763, 12673 / 175545),
+    (7918 / 409605, 87881 / 737289, 1001167 / 1053270),
+)
+_XYZ_TO_LINEAR_SRGB = (
+    (12831 / 3959, -329 / 214, -1974 / 3959),
+    (-851781 / 878810, 1648619 / 878810, 36519 / 878810),
+    (705 / 12673, -2585 / 12673, 705 / 667),
+)
+_XYZ_TO_LMS = (
+    (0.8190224379967030, 0.3619062600528904, -0.1288737815209879),
+    (0.0329836539323885, 0.9292868615863434, 0.0361446663506424),
+    (0.0481771893596242, 0.2642395317527308, 0.6335478284694309),
+)
+_LMS_TO_XYZ = (
+    (1.2268798758459243, -0.5578149944602171, 0.2813910456659647),
+    (-0.0405757452148008, 1.1122868032803170, -0.0717110580655164),
+    (-0.0763729366746601, -0.4214933324022432, 1.5869240198367816),
+)
+_LMS_TO_OKLAB = (
+    (0.2104542683093140, 0.7936177747023054, -0.0040720430116193),
+    (1.9779985324311684, -2.4285922420485799, 0.4505937096174110),
+    (0.0259040424655478, 0.7827717124575296, -0.8086757549230774),
+)
+_OKLAB_TO_LMS = (
+    (1.0000000000000000, 0.3963377773761749, 0.2158037573099136),
+    (1.0000000000000000, -0.1055613458156586, -0.0638541728258133),
+    (1.0000000000000000, -0.0894841775298119, -1.2914855480194092),
+)
+
+
+def _matvec(m, v):
+    """Multiply a 3x3 matrix by a 3-vector, both as tuples."""
+    x, y, z = v
+    return (
+        m[0][0] * x + m[0][1] * y + m[0][2] * z,
+        m[1][0] * x + m[1][1] * y + m[1][2] * z,
+        m[2][0] * x + m[2][1] * y + m[2][2] * z,
+    )
+
+
+# combine the xyz steps once as A @ B, built column by column, so each
+# conversion is two matrix products
+_LINEAR_SRGB_TO_LMS = tuple(
+    zip(*(_matvec(_XYZ_TO_LMS, col) for col in zip(*_LINEAR_SRGB_TO_XYZ)))
+)
+_LMS_TO_LINEAR_SRGB = tuple(
+    zip(*(_matvec(_XYZ_TO_LINEAR_SRGB, col) for col in zip(*_LMS_TO_XYZ)))
+)
+
+
+def _oklab_to_linear_rgb(l, a, b):
+    """Convert OKLab coordinates to linear RGB."""
+    lms = _matvec(_OKLAB_TO_LMS, (l, a, b))
+    return _matvec(_LMS_TO_LINEAR_SRGB, tuple(c**3 for c in lms))
+
+
+def _linear_rgb_to_oklab(linear_rgb):
+    """Convert linear RGB to OKLab ``(l, a, b)``."""
+    lms = _matvec(_LINEAR_SRGB_TO_LMS, linear_rgb)
+    return _matvec(_LMS_TO_OKLAB, tuple(cbrt(c) for c in lms))
+
+
 def _oklch_to_linear_rgb(l, c, h):
     """Convert OKLCH coordinates to linear RGB.
 
     Hue is in ``[0, 1]``. The result can be outside the sRGB gamut.
     """
-    a = c * cos(2.0 * pi * h)
-    b = c * sin(2.0 * pi * h)
-    l_ = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3
-    m_ = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3
-    s_ = (l - 0.0894841775 * a - 1.2914855480 * b) ** 3
-    return (
-        +4.0767416621 * l_ - 3.3077115913 * m_ + 0.2309699292 * s_,
-        -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_,
-        -0.0041960863 * l_ - 0.7034186147 * m_ + 1.7076147010 * s_,
+    return _oklab_to_linear_rgb(
+        l, c * cos(2.0 * pi * h), c * sin(2.0 * pi * h)
     )
 
 
@@ -2943,7 +3017,40 @@ def _srgb_encode(linear_rgb):
     return tuple(channels)
 
 
-def color_oklch(l, c, h, gamut="clip"):
+def _srgb_decode(srgb):
+    """Convert sRGB channels in ``[0, 1]`` to linear RGB."""
+    channels = []
+    for channel in srgb:
+        channel = min(max(float(channel), 0.0), 1.0)
+        if channel <= 0.04045:
+            channels.append(channel / 12.92)
+        else:
+            channels.append(((channel + 0.055) / 1.055) ** 2.4)
+    return tuple(channels)
+
+
+def _oklab_to_srgb_gamut(l, a, b, gamut="reduce", stacklevel=3):
+    """Convert OKLab ``(l, a, b)`` to sRGB with gamut handling."""
+    linear_rgb = _oklab_to_linear_rgb(l, a, b)
+    if not _is_in_srgb_gamut(linear_rgb):
+        if gamut == "clip":
+            warnings.warn(
+                "OKLCH color is outside the sRGB gamut and was clipped",
+                UserWarning,
+                stacklevel=stacklevel,
+            )
+        elif gamut == "reduce":
+            c = hypot(a, b)
+            h = (atan2(b, a) / (2.0 * pi)) % 1.0
+            linear_rgb = _oklch_to_linear_rgb(
+                l, _max_srgb_chroma(l, h, c_max=c, iterations=24), h
+            )
+        else:
+            raise ValueError("OKLCH color is outside the sRGB gamut")
+    return _srgb_encode(linear_rgb)
+
+
+def color_oklch(l, c, h, gamut="clip", alpha=1.0):
     """Convert a normalized OKLCH color to sRGB.
 
     Parameters
@@ -2966,18 +3073,20 @@ def color_oklch(l, c, h, gamut="clip"):
         preserves lightness and hue while reducing chroma to the largest
         in-gamut value. ``"raise"`` raises a :class:`ValueError`. Default is
         ``"clip"``.
+    alpha : float, optional
+        Alpha channel in ``[0, 1]``. Default, or ``None``, is 1.0.
 
     Returns
     -------
-    color : tuple[float, float, float]
-        A Matplotlib-compatible sRGB color with channels in ``[0, 1]``.
+    color : tuple[float, float, float, float]
+        A Matplotlib-compatible RGBA color with channels in ``[0, 1]``.
 
     Raises
     ------
     ValueError
-        If ``l``, ``c``, or ``h`` is outside ``[0, 1]``, or if ``gamut`` is
-        not a supported mode. Also raised for an out-of-gamut color when
-        ``gamut="raise"``.
+        If ``l``, ``c``, ``h`` or ``alpha`` is outside ``[0, 1]``, or if
+        ``gamut`` is not a supported mode. Also raised for an out-of-gamut
+        color when ``gamut="raise"``.
 
     Warns
     -----
@@ -2988,7 +3097,8 @@ def color_oklch(l, c, h, gamut="clip"):
     --------
     color_okhsl, color_okhsv
     """
-    for name, value in (("l", l), ("c", c), ("h", h)):
+    alpha = 1.0 if alpha is None else alpha
+    for name, value in (("l", l), ("c", c), ("h", h), ("alpha", alpha)):
         if not 0.0 <= value <= 1.0:
             raise ValueError(f"{name} must be in the interval [0, 1]")
 
@@ -2999,29 +3109,19 @@ def color_oklch(l, c, h, gamut="clip"):
     c = 0.4 * float(c)
     h = float(h) % 1.0
 
-    linear_rgb = _oklch_to_linear_rgb(l, c, h)
-    if not _is_in_srgb_gamut(linear_rgb):
-        if gamut == "clip":
-            warnings.warn(
-                "OKLCH color is outside the sRGB gamut and was clipped",
-                UserWarning,
-                stacklevel=2,
-            )
-        elif gamut == "reduce":
-            linear_rgb = _oklch_to_linear_rgb(
-                l, _max_srgb_chroma(l, h, c_max=c, iterations=24), h
-            )
-        else:
-            raise ValueError("OKLCH color is outside the sRGB gamut")
-
-    return _srgb_encode(linear_rgb)
+    rgb = _oklab_to_srgb_gamut(
+        l, c * cos(2.0 * pi * h), c * sin(2.0 * pi * h), gamut=gamut
+    )
+    return (*rgb, float(alpha))
 
 
-def color_okhsl(h, s, l):
-    """Convert normalized OKHSL coordinates to sRGB. As a color picker, roughly
-    speaking, this function prioritizes uniform lightness over colorfulness.
+def color_okhsl(h, s, l, alpha=1.0):
+    """Convert normalized OKHSL coordinates to sRGB.
 
-    All valid inputs produce a color inside the sRGB gamut.
+    This is the primary color picker in robodraw: specify the hue ``h`` and
+    perceptual lightness ``l``, and ``s`` selects that fraction of the maximum
+    in-gamut saturation available at that hue and lightness. All valid inputs
+    produce a color inside the sRGB gamut.
 
     Parameters
     ----------
@@ -3035,16 +3135,18 @@ def color_okhsl(h, s, l):
     l : float
         OKLCH lightness in ``[0, 1]``. A value of 0 gives black. A value of 1
         gives white.
+    alpha : float, optional
+        Alpha channel in ``[0, 1]``. Default, or ``None``, is 1.0.
 
     Returns
     -------
-    color : tuple[float, float, float]
-        sRGB channels in ``[0, 1]``, suitable for Matplotlib.
+    color : tuple[float, float, float, float]
+        RGBA channels in ``[0, 1]``, suitable for Matplotlib.
 
     Raises
     ------
     ValueError
-        If ``h``, ``s``, or ``l`` is outside ``[0, 1]``.
+        If ``h``, ``s``, ``l`` or ``alpha`` is outside ``[0, 1]``.
 
     See Also
     --------
@@ -3056,7 +3158,8 @@ def color_okhsl(h, s, l):
     an approximate gamut boundary and a different lightness scale for dark
     colors.
     """
-    for name, value in (("h", h), ("s", s), ("l", l)):
+    alpha = 1.0 if alpha is None else alpha
+    for name, value in (("h", h), ("s", s), ("l", l), ("alpha", alpha)):
         if not 0.0 <= value <= 1.0:
             raise ValueError(f"{name} must be in the interval [0, 1]")
 
@@ -3064,10 +3167,10 @@ def color_okhsl(h, s, l):
     l = float(l)
     c = float(s) * _max_srgb_chroma(l, h)
 
-    return _srgb_encode(_oklch_to_linear_rgb(l, c, h))
+    return (*_srgb_encode(_oklch_to_linear_rgb(l, c, h)), float(alpha))
 
 
-def color_okhsv(h, s, v):
+def color_okhsv(h, s, v, alpha=1.0):
     """Convert normalized OKHSV coordinates to sRGB. As a color picker, roughly
     speaking, this function prioritizes colorfulness over uniform lightness.
 
@@ -3083,16 +3186,18 @@ def color_okhsv(h, s, v):
     v : float
         Value in ``[0, 1]``. This scales the color toward black. A value of 0
         gives black.
+    alpha : float, optional
+        Alpha channel in ``[0, 1]``. Default, or ``None``, is 1.0.
 
     Returns
     -------
-    color : tuple[float, float, float]
-        sRGB channels in ``[0, 1]``, suitable for Matplotlib.
+    color : tuple[float, float, float, float]
+        RGBA channels in ``[0, 1]``, suitable for Matplotlib.
 
     Raises
     ------
     ValueError
-        If ``h``, ``s``, or ``v`` is outside ``[0, 1]``.
+        If ``h``, ``s``, ``v`` or ``alpha`` is outside ``[0, 1]``.
 
     See Also
     --------
@@ -3108,7 +3213,8 @@ def color_okhsv(h, s, v):
     exact. Near white, the model can exceed the gamut by a few percent. The
     function then reduces chroma.
     """
-    for name, value in (("h", h), ("s", s), ("v", v)):
+    alpha = 1.0 if alpha is None else alpha
+    for name, value in (("h", h), ("s", s), ("v", v), ("alpha", alpha)):
         if not 0.0 <= value <= 1.0:
             raise ValueError(f"{name} must be in the interval [0, 1]")
 
@@ -3121,12 +3227,232 @@ def color_okhsv(h, s, v):
     l = v * (1.0 - s + s * cusp_lightness)
     c = min(v * s * cusp_chroma, _max_srgb_chroma(l, h))
 
-    return _srgb_encode(_oklch_to_linear_rgb(l, c, h))
+    return (*_srgb_encode(_oklch_to_linear_rgb(l, c, h)), float(alpha))
 
 
-def get_color(
-    which,
+def color_mix(color_a, color_b, f=0.5, space="oklab"):
+    """Mix two colors by fraction ``f`` from ``color_a`` to ``color_b``.
+
+    Parameters
+    ----------
+    color_a, color_b : color
+        Any Matplotlib-compatible colors.
+    f : float, optional
+        Mixing fraction in ``[0, 1]``. ``0`` returns ``color_a``, ``1``
+        returns ``color_b``, and ``0.5`` (default) is halfway between them.
+    space : {"oklab", "linear", "srgb"}, optional
+        Color space to interpolate in. ``"oklab"`` (default) blends
+        perceptually, ``"linear"`` blends in linear RGB, and ``"srgb"``
+        blends sRGB channels directly (matching alpha compositing over a
+        solid background). Colors are premultiplied by alpha, so mixing with
+        a transparent color fades it without darkening it.
+
+    Returns
+    -------
+    color : tuple[float, float, float, float]
+        The mixed RGBA color with channels in ``[0, 1]``.
+
+    See Also
+    --------
+    color_average, color_modify, color_darken
+    """
+    if not 0.0 <= f <= 1.0:
+        raise ValueError("f must be in the interval [0, 1]")
+    if space not in {"oklab", "linear", "srgb"}:
+        raise ValueError("space must be 'oklab', 'linear', or 'srgb'")
+
+    # return the endpoints exactly, without a round trip through ``space``
+    if f == 0.0:
+        return tuple(float(x) for x in mpl.colors.to_rgba(color_a))
+    if f == 1.0:
+        return tuple(float(x) for x in mpl.colors.to_rgba(color_b))
+    return color_average([color_a, color_b], weights=[1.0 - f, f], space=space)
+
+
+def color_average(colors, weights=None, space="oklab"):
+    """Average a sequence of colors, optionally weighted.
+
+    Parameters
+    ----------
+    colors : sequence of color
+        Non-empty sequence of Matplotlib-compatible colors.
+    weights : sequence of float, optional
+        Non-negative weights of the same length as ``colors``. Normalized
+        automatically. Default is equal weights.
+    space : {"oklab", "linear", "srgb", "rms"}, optional
+        Color space to average in. ``"oklab"`` (default) averages
+        perceptually, ``"linear"`` averages in linear RGB, ``"srgb"``
+        averages sRGB channels directly, and ``"rms"`` takes the root mean
+        square of sRGB channels. Except for ``"rms"``, colors are
+        premultiplied by alpha, so transparent colors contribute less.
+
+    Returns
+    -------
+    color : tuple[float, float, float, float]
+        The averaged RGBA color with channels in ``[0, 1]``.
+
+    See Also
+    --------
+    color_mix, color_modify
+    """
+    if space not in {"oklab", "linear", "srgb", "rms"}:
+        raise ValueError("space must be 'oklab', 'linear', 'srgb', or 'rms'")
+
+    rgba_list = [mpl.colors.to_rgba(c) for c in colors]
+    if not rgba_list:
+        raise ValueError("colors must not be empty")
+
+    if weights is None:
+        ws = [1.0 / len(rgba_list)] * len(rgba_list)
+    else:
+        ws = [float(w) for w in weights]
+        if len(ws) != len(rgba_list):
+            raise ValueError("weights must have the same length as colors")
+        if any(w < 0.0 for w in ws):
+            raise ValueError("weights must be non-negative")
+        total = sum(ws)
+        if total <= 0.0:
+            raise ValueError("weights must sum to a positive value")
+        ws = [w / total for w in ws]
+
+    a_out = sum(w * c[3] for w, c in zip(ws, rgba_list))
+
+    if space == "rms":
+        rgb = tuple(
+            float(sqrt(sum(w * c[i] ** 2 for w, c in zip(ws, rgba_list))))
+            for i in range(3)
+        )
+        return (*rgb, float(a_out))
+
+    if space == "srgb":
+        coords = [c[:3] for c in rgba_list]
+    elif space == "linear":
+        coords = [_srgb_decode(c[:3]) for c in rgba_list]
+    else:
+        coords = [_linear_rgb_to_oklab(_srgb_decode(c[:3])) for c in rgba_list]
+
+    if a_out > 0.0:
+        # premultiply by alpha so transparent colors add no tint
+        ws = [w * c[3] / a_out for w, c in zip(ws, rgba_list)]
+    mixed = tuple(
+        sum(w * coord[i] for w, coord in zip(ws, coords)) for i in range(3)
+    )
+
+    if space == "srgb":
+        rgb = tuple(float(x) for x in mixed)
+    elif space == "linear":
+        rgb = _srgb_encode(mixed)
+    else:
+        rgb = _oklab_to_srgb_gamut(*mixed, gamut="reduce")
+    return (*rgb, float(a_out))
+
+
+def color_modify(
+    color,
+    *,
+    l=None,
+    c=None,
+    h=None,
+    l_scale=1.0,
+    c_scale=1.0,
+    l_shift=0.0,
+    c_shift=0.0,
+    h_shift=0.0,
     alpha=None,
+    gamut="reduce",
+):
+    """Modify a color perceptually in OKLCH space and optionally set alpha.
+
+    Parameters
+    ----------
+    color : color
+        Any Matplotlib-compatible color.
+    l : float, optional
+        Override OKLCH lightness in ``[0, 1]``.
+    c : float, optional
+        Override normalized OKLCH chroma (same scale as :func:`color_oklch`,
+        where ``1.0`` corresponds to native OKLCH chroma ``0.4``).
+    h : float, optional
+        Override OKLCH hue in ``[0, 1]`` (wraps modulo 1).
+    l_scale : float, optional
+        Multiply the color's OKLCH lightness by this factor (ignored if ``l``
+        is given). Default is 1.0.
+    c_scale : float, optional
+        Multiply the color's OKLCH chroma by this factor (ignored if ``c`` is
+        given). Default is 1.0.
+    l_shift : float, optional
+        Add this offset to OKLCH lightness after ``l_scale`` (clamped to
+        ``[0, 1]``, ignored if ``l`` is given). Default is 0.0.
+    c_shift : float, optional
+        Add this offset to normalized OKLCH chroma after ``c_scale`` (clamped
+        to ``>= 0``, ignored if ``c`` is given). Default is 0.0.
+    h_shift : float, optional
+        Rotate OKLCH hue by this fraction of a full turn in ``[0, 1]``
+        (ignored if ``h`` is given). Default is 0.0.
+    alpha : float, optional
+        Override the alpha channel in ``[0, 1]``. Default preserves the
+        input color's alpha.
+    gamut : {"reduce", "clip", "raise"}, optional
+        How to handle colors outside the sRGB gamut. Default is ``"reduce"``.
+
+    Returns
+    -------
+    color : tuple[float, float, float, float]
+        The modified RGBA color with channels in ``[0, 1]``.
+
+    See Also
+    --------
+    color_oklch, color_mix, color_darken
+
+    Notes
+    -----
+    A gray has no defined hue, so the hue of a gray input comes from rounding
+    noise. When adding chroma to a gray with ``c``, ``c_scale`` or
+    ``c_shift``, also set ``h``.
+    """
+    if gamut not in {"clip", "reduce", "raise"}:
+        raise ValueError("gamut must be 'clip', 'reduce', or 'raise'")
+    if l is not None and not 0.0 <= l <= 1.0:
+        raise ValueError("l must be in the interval [0, 1]")
+    if c is not None and c < 0.0:
+        raise ValueError("c must be non-negative")
+    if alpha is not None and not 0.0 <= alpha <= 1.0:
+        raise ValueError("alpha must be in the interval [0, 1]")
+
+    r, g, b, a_in = mpl.colors.to_rgba(color)
+    l0, a0, b0 = _linear_rgb_to_oklab(_srgb_decode((r, g, b)))
+    c0 = hypot(a0, b0) / 0.4
+    h0 = (atan2(b0, a0) / (2.0 * pi)) % 1.0
+
+    if l is not None:
+        l_new = float(l)
+    else:
+        l_new = min(max(l0 * float(l_scale) + float(l_shift), 0.0), 1.0)
+
+    if c is not None:
+        c_new = float(c)
+    else:
+        c_new = max(c0 * float(c_scale) + float(c_shift), 0.0)
+
+    if h is not None:
+        h_new = float(h) % 1.0
+    else:
+        h_new = (h0 + float(h_shift)) % 1.0
+
+    c_native = 0.4 * c_new
+    rgb = _oklab_to_srgb_gamut(
+        l_new,
+        c_native * cos(2.0 * pi * h_new),
+        c_native * sin(2.0 * pi * h_new),
+        gamut=gamut,
+    )
+    a_out = a_in if alpha is None else float(alpha)
+    return (*rgb, float(a_out))
+
+
+def color_get(
+    which,
+    alpha=1.0,
     hue_factor=0.0,
     sat_factor=1.0,
     val_factor=1.0,
@@ -3134,7 +3460,7 @@ def get_color(
     """Get a color by name, optionally modifying its alpha, hue, saturation
     or value.
 
-    These colorblind friendly colors were ppularized in an article by Wong
+    These colorblind friendly colors were popularized in an article by Wong
     (https://www.nature.com/articles/nmeth.1618) but originally come from
     Okabe & Ito (https://jfly.uni-koeln.de/color/).
 
@@ -3143,7 +3469,8 @@ def get_color(
     which : {'blue', 'orange', 'green', 'red', 'yellow', 'pink', 'bluedark'}
         The name of the color to get.
     alpha : float, optional
-        The alpha channel value to set for the color. Default is 1.0.
+        The alpha channel value to set for the color. Default, or ``None``,
+        is 1.0.
     hue_factor : float, optional
         The amount to shift the hue of the color. Default is 0.0.
     sat_factor : float, optional
@@ -3165,12 +3492,12 @@ def get_color(
     s = min(max(0.0, s * sat_factor), 1.0)
     v = min(max(0.0, v * val_factor), 1.0)
     r, g, b = mpl.colors.hsv_to_rgb((h, s, v))
-    if alpha is not None:
-        return (r, g, b, alpha)
-    return r, g, b
+    alpha = 1.0 if alpha is None else alpha
+    return (float(r), float(g), float(b), float(alpha))
 
 
-get_wong_color = get_color
+get_color = color_get
+get_wong_color = color_get
 
 
 _COLORS_SORTED = [
@@ -3185,22 +3512,21 @@ _COLORS_SORTED = [
 
 
 def mod_sat(c, mod=None, alpha=None):
-    """Modify the luminosity of color ``c``, optionally set the ``alpha``
-    channel, and return the final color as a RGBA tuple."""
+    """Modify the saturation of color ``c``, optionally set the ``alpha``
+    channel, and return the final color as an RGBA tuple."""
     import matplotlib as mpl
 
     r, g, b, a = mpl.colors.to_rgba(c)
     if alpha is None:
         alpha = a
 
-    if mod is None:
-        return r, g, b, alpha
+    if mod is not None:
+        h, s, v = mpl.colors.rgb_to_hsv((r, g, b))
+        r, g, b = mpl.colors.hsv_to_rgb((h, mod * s, v))
+    return (float(r), float(g), float(b), float(alpha))
 
-    h, s, v = mpl.colors.rgb_to_hsv((r, g, b))
-    return (*mpl.colors.hsv_to_rgb((h, mod * s, v)), alpha)
 
-
-def auto_colors(nc, alpha=None, default_sequence=False):
+def color_auto(nc, alpha=None, default_sequence=False):
     """Generate a nice sequence of ``nc`` colors. By default this uses an
     interpolation between the colorblind friendly colors of Okabe & Ito in hue
     sorted order, with luminosity moderated by a sine function to increase
@@ -3257,32 +3583,61 @@ def auto_colors(nc, alpha=None, default_sequence=False):
     ]
 
 
-def darken_color(color, factor=2 / 3):
-    """Take ``color`` and darken it by ``factor``."""
-    rgba = mpl.colors.to_rgba(color)
-    return tuple(factor * c for c in rgba[:3]) + rgba[3:]
+auto_colors = color_auto
+
+
+def color_darken(color, factor=2 / 3):
+    """Take ``color`` and darken it by scaling RGB channels by ``factor``.
+
+    Parameters
+    ----------
+    color : color
+        Any Matplotlib-compatible color.
+    factor : float, optional
+        Multiplicative scale applied to RGB channels (``0`` is black, ``1``
+        leaves the color unchanged). Values above 1 lighten the color, with
+        channels clipped to ``[0, 1]``. Default is ``2 / 3``.
+
+    Returns
+    -------
+    color : tuple[float, float, float, float]
+        The darkened RGBA color.
+
+    See Also
+    --------
+    color_modify, color_mix
+    """
+    r, g, b, a = mpl.colors.to_rgba(color)
+    return (
+        *(min(max(factor * c, 0.0), 1.0) for c in (r, g, b)),
+        float(a),
+    )
+
+
+darken_color = color_darken
 
 
 def average_color(colors):
     """Take a sequence of colors and return the RMS average in RGB space."""
-    from matplotlib.colors import to_rgba
-
-    # first map to rgba
-    colors = [to_rgba(c) for c in colors]
-
-    r, g, b, a = zip(*colors)
-
-    # then RMS average each channel
-    rm = (sum(ri**2 for ri in r) / len(r)) ** 0.5
-    gm = (sum(gi**2 for gi in g) / len(g)) ** 0.5
-    bm = (sum(bi**2 for bi in b) / len(b)) ** 0.5
-    am = sum(a) / len(a)
-
-    return (rm, gm, bm, am)
+    return color_average(colors, space="rms")
 
 
-def jitter_color(color, factor=0.05):
-    """Take ``color`` and add a random offset to each of its components."""
+def color_jitter(color, factor=0.05):
+    """Take ``color`` and add a random offset to its saturation and value.
+
+    Parameters
+    ----------
+    color : color
+        Any Matplotlib-compatible color.
+    factor : float, optional
+        Width of the uniform random jitter range applied to HSV saturation
+        and value. Default is 0.05.
+
+    Returns
+    -------
+    color : tuple[float, float, float, float]
+        The jittered RGBA color.
+    """
     import random
 
     rgba = mpl.colors.to_rgba(color)
@@ -3292,8 +3647,11 @@ def jitter_color(color, factor=0.05):
         min(max(0, hsv[1] + random.uniform(-factor / 2, factor / 2)), 1),
         min(max(0, hsv[2] + random.uniform(-factor / 2, factor / 2)), 1),
     )
-    rgb = mpl.colors.hsv_to_rgb(hsv)
-    return tuple(rgb) + rgba[3:]
+    r, g, b = mpl.colors.hsv_to_rgb(hsv)
+    return (float(r), float(g), float(b), float(rgba[3]))
+
+
+jitter_color = color_jitter
 
 
 COLORING_SEED = 8  # 8, 10
@@ -3311,8 +3669,48 @@ def set_coloring_seed(seed):
     COLORING_SEED = seed
 
 
-def hash_to_nvalues(s, nval, seed=None):
-    """Hash the string ``s`` to ``nval`` different floats in the range [0, 1]."""
+def _hash_repr(x):
+    """Build a deterministic string for ``x``. This matches ``repr`` for
+    containers, but sorts sets and dicts at every level so the result does not
+    depend on ``PYTHONHASHSEED``. Other objects use ``str``.
+    """
+    if isinstance(x, (str, bytes)):
+        return repr(x)
+    if isinstance(x, (bytearray, memoryview)):
+        return repr(bytes(x))
+    if isinstance(x, tuple):
+        items = [_hash_repr(item) for item in x]
+        if len(items) == 1:
+            return f"({items[0]},)"
+        return "(" + ", ".join(items) + ")"
+    if isinstance(x, list):
+        return "[" + ", ".join(_hash_repr(item) for item in x) + "]"
+    if isinstance(x, (set, frozenset)):
+        name = "frozenset" if isinstance(x, frozenset) else "set"
+        if not x:
+            return f"{name}()"
+        body = "{" + ", ".join(sorted(_hash_repr(item) for item in x)) + "}"
+        return f"frozenset({body})" if name == "frozenset" else body
+    if isinstance(x, dict):
+        items = sorted(
+            f"{_hash_repr(k)}: {_hash_repr(v)}" for k, v in x.items()
+        )
+        return "{" + ", ".join(items) + "}"
+    string = str(x)
+    if re.search(r" at 0x[0-9a-fA-F]+", string):
+        warnings.warn(
+            f"The string form of {type(x).__name__!r} instance {string!r} "
+            "contains a memory address, so its hashed color will change "
+            "between runs. Give it a custom __str__ or __repr__, or hash a "
+            "label instead.",
+            UserWarning,
+            stacklevel=2,
+        )
+    return string
+
+
+def hash_to_nvalues(x, nval, seed=None):
+    """Hash ``x`` to ``nval`` deterministic floats in ``[0, 1]``."""
     import hashlib
 
     if seed is None:
@@ -3320,7 +3718,13 @@ def hash_to_nvalues(s, nval, seed=None):
 
     m = hashlib.sha256()
     m.update(f"{seed}".encode())
-    m.update(s.encode())
+    # strings and bytes hash directly, other values by their canonical repr
+    if isinstance(x, str):
+        m.update(x.encode("utf-8"))
+    elif isinstance(x, (bytes, bytearray, memoryview)):
+        m.update(bytes(x))
+    else:
+        m.update(_hash_repr(x).encode("utf-8"))
     hsh = m.hexdigest()
 
     b = len(hsh) // nval
@@ -3333,48 +3737,130 @@ def hash_to_nvalues(s, nval, seed=None):
     )
 
 
-def hash_to_color(
-    s,
-    hmin=0.0,
-    hmax=1.0,
-    smin=0.3,
-    smax=0.8,
-    vmin=0.8,
-    vmax=0.9,
+def _parse_hash_range(val, lo_override, hi_override, name, wrap=False):
+    if isinstance(val, numbers.Real):
+        lo = hi = float(val)
+    else:
+        lo, hi = (float(v) for v in val)
+    if lo_override is not None:
+        lo = float(lo_override)
+    if hi_override is not None:
+        hi = float(hi_override)
+    if not wrap and not (0.0 <= lo <= 1.0 and 0.0 <= hi <= 1.0):
+        raise ValueError(f"{name} bounds must be in the interval [0, 1]")
+    return lo, hi
+
+
+def color_hash(
+    x,
+    h=(0.0, 1.0),
+    s=(0.45, 0.85),
+    l=(0.6, 0.78),
+    *,
+    space="okhsl",
+    alpha=1.0,
+    seed=None,
+    hmin=None,
+    hmax=None,
+    smin=None,
+    smax=None,
+    lmin=None,
+    lmax=None,
+    vmin=None,
+    vmax=None,
 ):
-    """Generate a random color for a string  ``s``.
+    """Generate a deterministic color for ``x`` using OKHSL by default.
 
     Parameters
     ----------
-    s : str
-        The string to generate a color for.
-    hmin : float, optional
-        The minimum hue value.
-    hmax : float, optional
-        The maximum hue value.
-    smin : float, optional
-        The minimum saturation value.
-    smax : float, optional
-        The maximum saturation value.
-    vmin : float, optional
-        The minimum value value.
-    vmax : float, optional
-        The maximum value value.
+    x : Any
+        The label to color. Strings and bytes are hashed directly. Other
+        values are hashed by their ``repr``, with sets and dicts sorted at
+        every level, so ``1`` gives the same color as ``"1"``. Objects other
+        than containers use ``str``.
+    h : float or tuple[float, float], optional
+        Hue range, or a single float to fix hue. Hue wraps modulo 1, so a
+        range such as ``(0.9, 1.1)`` crosses zero. Default is ``(0.0, 1.0)``.
+    s : float or tuple[float, float], optional
+        Saturation (or chroma for ``space="oklch"``) range in ``[0, 1]``, or a
+        single float to fix it. Default is ``(0.45, 0.85)``.
+    l : float or tuple[float, float], optional
+        Lightness (or value for ``space="okhsv"`` / ``"hsv"``) range in
+        ``[0, 1]``, or a single float to fix it. Default is ``(0.6, 0.78)``.
+    space : {"okhsl", "okhsv", "oklch", "hsv"}, optional
+        Color space used to map the hashed coordinates. Default is ``"okhsl"``
+        for uniform perceptual lightness across hues.
+    alpha : float, optional
+        Alpha channel in ``[0, 1]``. Default, or ``None``, is 1.0.
+    seed : int, optional
+        Seed for the hash. Default uses the module-level ``COLORING_SEED``
+        (set via :func:`set_coloring_seed`).
+    hmin, hmax, smin, smax, lmin, lmax, vmin, vmax : float, optional
+        Optional lower/upper overrides for the ``h``, ``s``, and ``l`` ranges
+        (``vmin``/``vmax`` also override ``l`` for backward compatibility).
 
     Returns
     -------
-    color : tuple
-        A tuple of floats in the range [0, 1] representing the RGB color.
+    color : tuple[float, float, float, float]
+        A Matplotlib-compatible RGBA color with channels in ``[0, 1]``.
+
+    See Also
+    --------
+    hash_to_color, color_okhsl, color_okhsv, color_oklch, set_coloring_seed
     """
-    from matplotlib.colors import hsv_to_rgb, to_hex
+    if space not in {"okhsl", "okhsv", "oklch", "hsv"}:
+        raise ValueError("space must be 'okhsl', 'okhsv', 'oklch', or 'hsv'")
+    alpha = 1.0 if alpha is None else alpha
+    if not 0.0 <= alpha <= 1.0:
+        raise ValueError("alpha must be in the interval [0, 1]")
 
-    h, s, v = hash_to_nvalues(s, 3)
-    h = hmin + h * (hmax - hmin)
-    s = smin + s * (smax - smin)
-    v = vmin + v * (vmax - vmin)
+    h_lo, h_hi = _parse_hash_range(h, hmin, hmax, "h", wrap=True)
+    s_lo, s_hi = _parse_hash_range(s, smin, smax, "s")
+    l_lo, l_hi = _parse_hash_range(
+        l,
+        lmin if lmin is not None else vmin,
+        lmax if lmax is not None else vmax,
+        "l",
+    )
 
-    rgb = hsv_to_rgb((h, s, v))
-    return to_hex(rgb)
+    uh, us, ul = hash_to_nvalues(x, 3, seed=seed)
+    hv = (h_lo + uh * (h_hi - h_lo)) % 1.0
+    sv = s_lo + us * (s_hi - s_lo)
+    lv = l_lo + ul * (l_hi - l_lo)
+
+    if space == "okhsl":
+        return color_okhsl(hv, sv, lv, alpha=alpha)
+    if space == "okhsv":
+        return color_okhsv(hv, sv, lv, alpha=alpha)
+    if space == "oklch":
+        return color_oklch(lv, sv, hv, gamut="reduce", alpha=alpha)
+    r, g, b = mpl.colors.hsv_to_rgb((hv, sv, lv))
+    return (float(r), float(g), float(b), float(alpha))
+
+
+def hash_to_color(x, *args, alpha=None, **kwargs):
+    """Generate a deterministic hex color for ``x``.
+
+    Parameters
+    ----------
+    x : Any
+        The label to color, see :func:`color_hash`.
+    alpha : float, optional
+        Alpha channel in ``[0, 1]``. If given, the hex string includes it.
+    args, kwargs
+        Supplied to :func:`color_hash`.
+
+    Returns
+    -------
+    color : str
+        The color as ``"#rrggbb"``, or ``"#rrggbbaa"`` if ``alpha`` is given.
+
+    See Also
+    --------
+    color_hash
+    """
+    rgba = color_hash(x, *args, alpha=alpha, **kwargs)
+    return mpl.colors.to_hex(rgba, keep_alpha=alpha is not None)
 
 
 def mean(xs):

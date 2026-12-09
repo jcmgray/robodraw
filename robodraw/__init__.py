@@ -20,6 +20,14 @@ except _PackageNotFoundError:
 
 from .schematic import (
     Drawing,
+    color_auto,
+    color_average,
+    color_darken,
+    color_get,
+    color_hash,
+    color_jitter,
+    color_mix,
+    color_modify,
     color_okhsl,
     color_okhsv,
     color_oklch,
@@ -30,6 +38,14 @@ from .schematic import (
 
 __all__ = (
     "Drawing",
+    "color_auto",
+    "color_average",
+    "color_darken",
+    "color_get",
+    "color_hash",
+    "color_jitter",
+    "color_mix",
+    "color_modify",
     "color_okhsl",
     "color_okhsv",
     "color_oklch",
