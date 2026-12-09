@@ -1,0 +1,17 @@
+# robodraw
+
+> robodraw uses Matplotlib to draw 2D and pseudo-3D diagrams.
+
+## Quickref
+
+Each topic index links down to its entries and any subtopics.
+
+- [Quickref index](_sources/quickref/index.md): Browse all quickref topics.
+- [Drawing](_sources/quickref/drawing/index.md): Create, style, grid, size, and save a drawing.
+- [Coordinates](_sources/quickref/coordinates/index.md): Project 3D points, translate, work in screen coordinates, and query bounds.
+- [Depth and layering](_sources/quickref/layering/index.md): Control 2D and 3D drawing order, layers, and depth aggregation.
+- [Lines and bonds](_sources/quickref/lines/index.md): Shorten bonds, draw parallel or curved paths, add arrows, and handle cups.
+- [Shapes and groups](_sources/quickref/shapes/index.md): Highlight point groups, draw rectangles, and orient polygons.
+- [Text and layout](_sources/quickref/layout/index.md): Align and offset labels, understand text bounds, and lay out multi-panel figures.
+- [Colors](_sources/quickref/colors/index.md): Pick OKLCH/OKHSL/OKHSV colors, handle sRGB gamut limits, and reuse label colors.
+- [Development](_sources/quickref/development/index.md): Add drawing methods, check test skips and versions, refresh notebook outputs, link API docs, and prepare releases.

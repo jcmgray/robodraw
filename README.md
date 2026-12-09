@@ -62,9 +62,9 @@ d.grid3d()
 
 <img src="https://raw.githubusercontent.com/jcmgray/robodraw/main/docs/_static/robodraw-simple-example.png" alt="robodraw simple example" width="480">
 
-The **full documentation** can be found at:
-[robodraw.readthedocs.io](https://robodraw.readthedocs.io). Contributions of
-any sort are very welcome - please see the
+See the [documentation](https://robodraw.readthedocs.io) and
+[quickref](https://robodraw.readthedocs.io/en/latest/quickref/index.html).
+To contribute, read the
 [contributing guide](https://github.com/jcmgray/robodraw/blob/main/.github/CONTRIBUTING.md).
 [Issues](https://github.com/jcmgray/robodraw/issues) and
 [pull requests](https://github.com/jcmgray/robodraw/pulls) are hosted on

@@ -26,6 +26,19 @@ elements
 3d-projections
 ```
 
+(quickref)=
+## Quickref
+
+Short answers about using and developing robodraw. Browse the raw Markdown links in
+<a href="llms.txt">llms.txt</a>.
+
+```{toctree}
+:caption: Quickref
+:maxdepth: 2
+
+quickref/index
+```
+
 (examples)=
 ## Examples
 The following examples are generated from the notebooks in ``docs/examples``:

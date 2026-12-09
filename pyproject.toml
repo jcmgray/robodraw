@@ -43,6 +43,7 @@ docs = [
 
 [project.urls]
 "Documentation" = "https://robodraw.readthedocs.io/"
+"Quickref" = "https://robodraw.readthedocs.io/en/latest/quickref/index.html"
 "Repository" = "https://github.com/jcmgray/robodraw/"
 "Issues" = "https://github.com/jcmgray/robodraw/issues"
 "Changelog" = "https://github.com/jcmgray/robodraw/releases"

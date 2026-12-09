@@ -306,10 +306,13 @@ class Drawing:
 
         return restore_offset()
 
-    @contextmanager
     def translate_screen(self, dx=0, dy=0):
-        """Context manager to temporarily translate all draw operations
-        in 2D screen space (i.e. *after* any projection and scaling).
+        """Translate all draw operations in 2D screen space (i.e. *after* any
+        projection and scaling).
+
+        When called directly, the translation is permanent and accumulates
+        with any existing screen offset. When used as a context manager, the
+        previous screen offset is restored upon exiting the context.
 
         Parameters
         ----------
@@ -322,15 +325,24 @@ class Drawing:
         --------
 
             >>> d = Drawing()
+            >>> d.translate_screen(10, 5)
+            >>> d.circle((0, 0, 0))  # 3D projected, then shifted
+
+            >>> d = Drawing()
             >>> with d.translate_screen(10, 5):
             ...     d.circle((0, 0, 0))  # 3D projected, then shifted
         """
         ox, oy = self._screen_offset
         self._screen_offset = (ox + dx, oy + dy)
-        try:
-            yield self
-        finally:
-            self._screen_offset = (ox, oy)
+
+        @contextmanager
+        def restore_offset():
+            try:
+                yield self
+            finally:
+                self._screen_offset = (ox, oy)
+
+        return restore_offset()
 
     def project(self, coo):
         """Find where a coordinate is drawn on screen.
@@ -406,24 +418,31 @@ class Drawing:
         project=True,
     ):
         """Possibly project sequence of coordinates and inject zorder."""
+        _check_coordinate_dimensions(coos)
+
+        if isinstance(zorder_aggregate, str):
+            try:
+                zorder_aggregate = {"mean": mean, "min": min, "max": max}[
+                    zorder_aggregate
+                ]
+            except KeyError:
+                raise ValueError(
+                    f"Unknown zorder_aggregate {zorder_aggregate!r}, expected "
+                    "'mean', 'min', 'max' or a callable."
+                ) from None
+
         if not project:
             # screen coordinates are ordered like 2d ones
             style.setdefault("zorder", zorder_delta)
             return coos
-
-        if zorder_aggregate == "mean":
-            zorder_aggregate = mean
-        elif zorder_aggregate == "max":
-            zorder_aggregate = max
-        elif zorder_aggregate == "min":
-            zorder_aggregate = min
-        # else: assume it's a function already
 
         if len(coos[0]) == 2:
             style.setdefault("zorder", zorder_delta)
         else:
             dx, dy, dz = self._offset
             coos3d = [(x + dx, y + dy, z + dz) for x, y, z in coos]
+            # before the bounds, so a failing aggregate leaves them unchanged
+            zm = zorder_aggregate(self._coo_to_zorder(*coo) for coo in coos3d)
             for x, y, z in coos3d:
                 if self._3d_xmin is None:
                     self._3d_xmin = self._3d_xmax = x
@@ -436,7 +455,6 @@ class Drawing:
                     self._3d_ymax = max(self._3d_ymax, y)
                     self._3d_zmin = min(self._3d_zmin, z)
                     self._3d_zmax = max(self._3d_zmax, z)
-            zm = zorder_aggregate(self._coo_to_zorder(*coo) for coo in coos3d)
             style.setdefault("zorder", zm + zorder_delta)
 
         return [self.project(coo) for coo in coos]
@@ -516,7 +534,7 @@ class Drawing:
         cooa, coob : tuple[int, int] or tuple[int, int, int]
             The 2D or 3D coordinates of the text endpoints. If 3D, the
             coordinates will be projected onto the 2D plane, and a z-order
-            will be assigned based on average z-order of the endpoints.
+            will be assigned from their depths.
         text : str
             The text to place.
         center : float, optional
@@ -531,6 +549,9 @@ class Drawing:
             Shorten the implicit line by this distance at each end, measured on
             screen after projection, for example a marker's radius. Takes the
             same forms as ``shorten``.
+        zorder_aggregate : {"mean", "min", "max"} or callable, optional
+            Combine the 3D point depths into one z-order. A callable takes
+            an iterator of depths and returns a number. Default is "mean".
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
@@ -1115,7 +1136,7 @@ class Drawing:
         cooa, coob : tuple[int, int] or tuple[int, int, int]
             The 2D or 3D coordinates of the line endpoints. If 3D, the
             coordinates will be projected onto the 2D plane, and a z-order
-            will be assigned based on average z-order of the endpoints.
+            will be assigned from their depths.
         shorten : float or tuple[float, float], optional
             Shorten the line by this distance at each end, measured in the
             supplied coordinates before projection. If a tuple, the first value
@@ -1130,8 +1151,15 @@ class Drawing:
         arrowhead : bool or dict, optional
             Draw an arrowhead at the end of the line. Default is False. If a
             dict, it is passed as keyword arguments to the arrowhead method.
-        text_between : str, optional
-            Add text along the line.
+        text : str or dict, optional
+            Add text at the middle of the line, rotated to follow it. If a
+            dict, it is passed as keyword arguments to ``text_between``, with
+            the text itself under ``"text"``.
+        text_left, text_right : str or dict, optional
+            Like ``text``, but placed at the start or end of the line.
+        zorder_aggregate : {"mean", "min", "max"} or callable, optional
+            Combine the 3D point depths into one z-order. A callable takes
+            an iterator of depths and returns a number. Default is "mean".
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
@@ -1252,7 +1280,7 @@ class Drawing:
         cooa, coob : tuple[int, int] or tuple[int, int, int]
             The 2D or 3D coordinates of the line endpoints. If 3D, the
             coordinates will be projected onto the 2D plane, and a z-order
-            will be assigned based on average z-order of the endpoints.
+            will be assigned from their depths.
         offset : float
             The offset of the curve from the line, as a fraction of the total
             line length. This is always processed in the 2D projected plane.
@@ -1265,8 +1293,13 @@ class Drawing:
         arrowhead : bool or dict, optional
             Draw an arrowhead at the end of the line. Default is False. If a
             dict, it is passed as keyword arguments to the arrowhead method.
-        text_between : str, optional
-            Add text along the line.
+        text : str or dict, optional
+            Add text at the middle of the straight section, rotated to follow
+            it. If a dict, it is passed as keyword arguments to
+            ``text_between``, with the text itself under ``"text"``.
+        text_left, text_right : str or dict, optional
+            Like ``text``, but placed at the start or end of the straight
+            section.
         relative : bool, optional
             If ``True`` (the default), then ``offset`` is taken as a fraction
             of the line length, else in absolute units.
@@ -1278,6 +1311,9 @@ class Drawing:
             Shorten each end of the curve by this distance, measured on screen
             after projection, for example a marker's radius. Takes the same
             forms as ``shorten``.
+        zorder_aggregate : {"mean", "min", "max"} or callable, optional
+            Combine the 3D point depths into one z-order. A callable takes
+            an iterator of depths and returns a number. Default is "mean".
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
@@ -1453,7 +1489,7 @@ class Drawing:
         cooa, coob : tuple[int, int] or tuple[int, int, int]
             The coordinates of the start and end of the line. If 3D, the
             coordinates will be projected onto the 2D plane, and a z-order
-            will be assigned based on average z-order of the endpoints.
+            will be assigned from their depths.
         width : float, optional
             The width of the zig-zagging. Default is to aim for 8 zig-zags.
         extend : float, optional
@@ -1469,6 +1505,9 @@ class Drawing:
             Shorten the zigzag by this distance at each end, measured on screen
             after projection, for example a marker's radius. Takes the same
             forms as ``shorten``.
+        zorder_aggregate : {"mean", "min", "max"} or callable, optional
+            Combine the 3D point depths into one z-order. A callable takes
+            an iterator of depths and returns a number. Default is "mean".
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
@@ -1540,7 +1579,7 @@ class Drawing:
         cooa, coob : tuple[int, int] or tuple[int, int, int]
             The coordinates of the start and end of the line. If 3D, the
             coordinates will be projected onto the 2D plane, and a z-order
-            will be assigned based on average z-order of the endpoints.
+            will be assigned from their depths.
         reverse : bool or "both", optional
             Reverse the direction by switching ``cooa`` and ``coob``. If
             ``"both"``, draw an arrowhead in both directions. Default is
@@ -1555,6 +1594,9 @@ class Drawing:
         relative : bool or float, optional
             If True, the the `width` and `length` parameters are scaled as
             `total_line_length ** relative`.
+        zorder_aggregate : {"mean", "min", "max"} or callable, optional
+            Combine the 3D point depths into one z-order. A callable takes
+            an iterator of depths and returns a number. Default is "mean".
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
@@ -1621,7 +1663,7 @@ class Drawing:
         coos : Sequence[tuple[int, int]] or Sequence[tuple[int, int, int]]
             The 2D or 3D coordinates of the line. If 3D, the coordinates will
             be projected onto the 2D plane, and a z-order will be assigned
-            based on average z-order of the endpoints.
+            from their depths.
         smoothing : float, optional
             The amount of smoothing to apply to the curve. 0.0 is no smoothing,
             1.0 is maximum smoothing. Default is 0.5.
@@ -1633,6 +1675,9 @@ class Drawing:
             Shorten the first and last segments by this distance, measured on
             screen after projection, for example a marker's radius. Takes the
             same forms as ``shorten``.
+        zorder_aggregate : {"mean", "min", "max"} or callable, optional
+            Combine the 3D point depths into one z-order. A callable takes
+            an iterator of depths and returns a number. Default is "mean".
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
@@ -1716,6 +1761,9 @@ class Drawing:
         ----------
         coos : sequence of coordinates
             The coordinates of the corners' of the shape.
+        zorder_aggregate : {"mean", "min", "max"} or callable, optional
+            Combine the 3D point depths into one z-order. A callable takes
+            an iterator of depths and returns a number. Default is "mean".
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
@@ -1764,6 +1812,35 @@ class Drawing:
             self._adjust_lims(*coo)
 
     def rectangle(self, cooa, coob, preset=None, **kwargs):
+        """Draw a rectangle around the line from ``cooa`` to ``coob``, like a
+        thick line with square ends. If the two points are the same, this is
+        a square centered on them.
+
+        Parameters
+        ----------
+        cooa, coob : tuple[float, float]
+            The 2D coordinates of the two ends of the center line.
+        radius : float, optional
+            The distance from the center line to each side, including past
+            each end. Default is 0.25.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
+        preset : str, optional
+            A preset style to use for the rectangle.
+        kwargs
+            Specific style options passed to ``shape``.
+
+        See Also
+        --------
+        Drawing.shape
+        """
+        if len(cooa) != 2 or len(coob) != 2:
+            raise ValueError(
+                "rectangle only supports 2D coordinates, project a 3D point "
+                "first and pass project=False, or use shape with 3D corners."
+            )
+
         style = parse_style_preset(self.presets, preset, **kwargs)
         radius = style.pop("radius", 0.25)
 
@@ -1794,6 +1871,9 @@ class Drawing:
         smoothing : float
             The smoothing factor, the higher the smoother. The default is
             0.5.
+        zorder_aggregate : {"mean", "min", "max"} or callable, optional
+            Combine the 3D point depths into one z-order. A callable takes
+            an iterator of depths and returns a number. Default is "min".
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
@@ -1873,6 +1953,9 @@ class Drawing:
             the same length as ``coos``. Default is 0.0.
         resolution : int, optional
             The number of points to use pad around each point. Default is 12.
+        zorder_aggregate : {"mean", "min", "max"} or callable, optional
+            Combine the 3D point depths into one z-order. A callable takes
+            an iterator of depths and returns a number. Default is "min".
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
@@ -1937,6 +2020,9 @@ class Drawing:
             Shorten the first and last anchor lines by this distance, measured
             on screen after projection, for example a marker's radius. Takes
             the same forms as ``shorten``.
+        zorder_aggregate : {"mean", "min", "max"} or callable, optional
+            Combine the 3D point depths into one z-order. A callable takes
+            an iterator of depths and returns a number. Default is "mean".
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
@@ -1993,12 +2079,53 @@ class Drawing:
         preset=None,
         **kwargs,
     ):
-        """Draw a cup shape between two points."""
+        """Draw a cup, a half ellipse bending out to the left of the line
+        from ``cooa`` to ``coob``, for example to join a ket to its bra.
+
+        Parameters
+        ----------
+        cooa, coob : tuple[float, float]
+            The 2D coordinates of the cup's ends.
+        extend : float, optional
+            Move the arc this far out to the left, joining it to the ends with
+            straight lines. Default is 0.0.
+        flatness : float, optional
+            How flat the cup is. Its depth is half its width divided by
+            ``flatness``, so 1.0 gives a half circle and larger values a
+            shallower cup. Default is 1.0.
+        which : {"left", "right"}, optional
+            The side to bend out to, looking from ``cooa`` to ``coob``.
+            Default is ``"left"``.
+        project : bool, optional
+            Apply translation, projection and scaling. Set to False if the
+            coordinates are already in screen space. Default is True.
+        preset : str, optional
+            A preset style to use for the cup.
+        kwargs
+            Specific style options passed to ``matplotlib.patches.Arc``.
+            Use ``angle`` to rotate the arc by an additional angle in degrees.
+        """
         from matplotlib.transforms import Affine2D
 
-        assert which == "left", "Only left cups are supported so far."
+        if which == "right":
+            cooa, coob = coob, cooa
+        elif which != "left":
+            raise ValueError(
+                f"Unknown cup side {which!r}, expected 'left' or 'right'."
+            )
+
+        if len(cooa) != 2 or len(coob) != 2:
+            raise ValueError(
+                "cup only supports 2D coordinates, project 3D endpoints "
+                "first and pass project=False."
+            )
+
+        project = kwargs.pop("project", True)
 
         style = parse_style_preset(self.presets, preset, **kwargs)
+        if "color" in style:
+            style.setdefault("edgecolor", style.pop("color"))
+        style.setdefault("edgecolor", self.drawcolor)
         style.setdefault("linewidth", 1.5)
         zorder_delta = style.pop("zorder_delta", 0.0)
         style.setdefault("zorder", zorder_delta)
@@ -2018,36 +2145,35 @@ class Drawing:
             ea = backward(0, extend)
             eb = backward(diam, extend)
             c0 = backward(diam / 2, extend)
-        cf = backward(diam / 2, diam / 2 + extend)
+        cf = backward(diam / 2, diam / (2 * flatness) + extend)
 
-        # xa, ya = cooa
-        # xb, yb = coob
+        angle = degrees(atan2(yb - ya, xb - xa)) - 90
+        angle += style.pop("angle", 0)
 
-        # # x = min(xa - extend, xb - extend)
-        # x = (xa + xb) / 2
-        # y = (ya + yb) / 2
-        # # diam = max(ya, yb) - min(ya, yb)
-        # diam = ((ya - yb) ** 2 + (xa - xb) ** 2) ** 0.5
-
-        theta0 = degrees(atan2(yb - ya, xb - xa)) - 90
-
-        dx, dy, _ = self._offset
-        sx, sy = self._screen_offset
         transform = style.pop("transform", self.ax.transData)
-        arc_transform = (
-            Affine2D()
-            .translate(dx, dy)
-            .scale(self._project_xscale, self._project_yscale)
-            .translate(sx, sy)
-        )
+        if project:
+            dx, dy, _ = self._offset
+            sx, sy = self._screen_offset
+            arc_transform = (
+                Affine2D()
+                .translate(dx, dy)
+                .scale(self._project_xscale, self._project_yscale)
+                .translate(sx, sy)
+            )
+            full_transform = arc_transform + transform
+        else:
+            full_transform = transform
+
         style.setdefault("clip_on", False)
+        # the ellipse's height lies along the chord, its width is the depth
         arc = mpl.patches.Arc(
             c0,
             diam / flatness,
             diam,
-            theta1=theta0 + 90,
-            theta2=theta0 - 90,
-            transform=arc_transform + transform,
+            angle=angle,
+            theta1=90,
+            theta2=270,
+            transform=full_transform,
             **style,
         )
 
@@ -2060,11 +2186,13 @@ class Drawing:
                 "zorder": arc.get_zorder(),
                 "transform": transform,
             }
-            self.line(cooa, ea, preset=(), **line_style)
-            self.line(coob, eb, preset=(), **line_style)
+            self.line(cooa, ea, preset=(), project=project, **line_style)
+            self.line(coob, eb, preset=(), project=project, **line_style)
 
         self.ax.add_patch(arc)
-        coos = self._project_coos([cooa, coob, ea, eb, c0, cf], style)
+        coos = self._project_coos(
+            [cooa, coob, ea, eb, c0, cf], style, project=project
+        )
         for coo in coos:
             self._adjust_lims(*coo)
 
@@ -2086,13 +2214,13 @@ class Drawing:
         cooa : tuple[int, int] or tuple[int, int, int]
             The coordinates of the center of the first circle. If 3D, the
             coordinates will be projected onto the 2D plane, and a z-order
-            will be assigned based on average z-order of the endpoints.
+            will be assigned from their depths.
         ra : int
             The radius of the first circle.
         coob : tuple[int, int] or tuple[int, int, int]
             The coordinates of the center of the second circle. If 3D, the
             coordinates will be projected onto the 2D plane, and a z-order
-            will be assigned based on average z-order of the endpoints.
+            will be assigned from their depths.
         rb : int
             The radius of the second circle.
         padding : float, optional
@@ -2100,6 +2228,9 @@ class Drawing:
         pinch : bool or float, optional
             If or how much to pinch the patch in between the circles.
             Default is to match the padding.
+        zorder_aggregate : {"mean", "min", "max"} or callable, optional
+            Combine the 3D point depths into one z-order. A callable takes
+            an iterator of depths and returns a number. Default is "min".
         project : bool, optional
             Apply translation, projection and scaling. Set to False if the
             coordinates are already in screen space. Default is True.
@@ -2164,6 +2295,34 @@ class Drawing:
         overextend=0.0,
         ticklabels=True,
     ):
+        """Draw a grid to help place elements.
+
+        Call this after drawing to fit the grid to the drawing.
+
+        Parameters
+        ----------
+        color : color, optional
+            The color of the grid lines and labels.
+        alpha : float, optional
+            The opacity of the grid lines and labels. Default is 0.2.
+        zorder : float, optional
+            The z-order of the grid. Default is -100, behind everything.
+        subdivisions : sequence[float], optional
+            Positions of thinner lines between each pair of integer lines, as
+            fractions of the spacing. Default is quarters.
+        margin : float, optional
+            How far past the current bounds to extend the grid. Default is
+            0.5.
+        overextend : float, optional
+            Extend each grid line this much further past the outermost lines.
+            Default is 0.0.
+        ticklabels : bool, optional
+            Label the integer lines with their coordinates. Default is True.
+
+        See Also
+        --------
+        Drawing.grid3d
+        """
         if self._xmin is None:
             # nothing has been plotted yet
             xmin, xmax = (-1, 1)
@@ -2184,7 +2343,14 @@ class Drawing:
         yimin = float("inf")
         yimax = float("-inf")
 
-        style = {"color": color, "alpha": alpha, "zorder": zorder}
+        # bounds are already in screen coordinates, so skip projection and presets
+        style = {
+            "color": color,
+            "alpha": alpha,
+            "zorder": zorder,
+            "preset": (),
+            "project": False,
+        }
 
         for xi in range(gxmin - 1, gxmax + 2):
             if xmin <= xi <= xmax:
@@ -2250,7 +2416,37 @@ class Drawing:
         margin=0.5,
         ticklabels=True,
     ):
-        style = {"color": color, "alpha": alpha, "zorder_delta": zorder_delta}
+        """Draw a 3D grid on the three back walls of everything drawn in 3D
+        so far, to help place elements. Call it after drawing.
+
+        Parameters
+        ----------
+        color : color, optional
+            The color of the grid lines and labels.
+        alpha : float, optional
+            The opacity of the grid lines and labels. Default is 0.3.
+        zorder_delta : float, optional
+            Added to each grid line's depth z-order. Default is -1000, behind
+            everything.
+        subdivisions : sequence[float], optional
+            Positions of thinner lines between each pair of integer lines, as
+            fractions of the spacing. Default is quarters.
+        margin : float, optional
+            How far past the current 3D bounds to extend the grid, before
+            rounding out to whole numbers. Default is 0.5.
+        ticklabels : bool, optional
+            Label the integer lines with their coordinates. Default is True.
+
+        See Also
+        --------
+        Drawing.grid
+        """
+        style = {
+            "color": color,
+            "alpha": alpha,
+            "zorder_delta": zorder_delta,
+            "preset": (),
+        }
 
         if self._3d_xmin is None:
             warnings.warn(
@@ -2286,161 +2482,173 @@ class Drawing:
         yopp_off = 0.5 if yopp == ymax else -0.5
         yback_off = 0.5 if yback == ymax else -0.5
 
-        # --- x = xback face (yz grid) ---
-        plane = xback
-        for j in range(ymin, ymax):
-            self.line(
-                (plane, j, zmin),
-                (plane, j, zmax),
-                linewidth=0.5,
-                **style,
-            )
-            for s in subdivisions:
+        # _3d_* bounds already include _offset, so clear it while drawing grid
+        saved_offset = self._offset
+        self._offset = (0, 0, 0)
+        try:
+            # --- x = xback face (yz grid) ---
+            plane = xback
+            for j in range(ymin, ymax):
                 self.line(
-                    (plane, j + s, zmin),
-                    (plane, j + s, zmax),
-                    linewidth=0.25,
-                    **style,
-                )
-        for k in range(zmin, zmax + 1):
-            self.line(
-                (plane, ymin, k),
-                (plane, ymax, k),
-                linewidth=0.5,
-                **style,
-            )
-            if k < zmax:
-                for s in subdivisions:
-                    self.line(
-                        (plane, ymin, k + s),
-                        (plane, ymax, k + s),
-                        linewidth=0.25,
-                        **style,
-                    )
-
-        # --- y = yback face (xz grid) ---
-        plane = yback
-        for i in range(xmin, xmax + 1):
-            self.line(
-                (i, plane, zmin),
-                (i, plane, zmax),
-                linewidth=0.5,
-                **style,
-            )
-            if i < xmax:
-                for s in subdivisions:
-                    self.line(
-                        (i + s, plane, zmin),
-                        (i + s, plane, zmax),
-                        linewidth=0.25,
-                        **style,
-                    )
-        for k in range(zmin, zmax + 1):
-            self.line(
-                (xmin, plane, k),
-                (xmax, plane, k),
-                linewidth=0.5,
-                **style,
-            )
-            if k < zmax:
-                for s in subdivisions:
-                    self.line(
-                        (xmin, plane, k + s),
-                        (xmax, plane, k + s),
-                        linewidth=0.25,
-                        **style,
-                    )
-
-        # --- z = zback face (xy grid) ---
-        plane = zback
-        for i in range(xmin, xmax + 1):
-            if i != xback:
-                # skip edge shared with x-plane
-                self.line(
-                    (i, ymin, plane),
-                    (i, ymax, plane),
+                    (plane, j, zmin),
+                    (plane, j, zmax),
                     linewidth=0.5,
                     **style,
                 )
-            if i < xmax:
                 for s in subdivisions:
                     self.line(
-                        (i + s, ymin, plane),
-                        (i + s, ymax, plane),
+                        (plane, j + s, zmin),
+                        (plane, j + s, zmax),
                         linewidth=0.25,
                         **style,
                     )
-        for j in range(ymin, ymax):
-            self.line(
-                (xmin, j, plane),
-                (xmax, j, plane),
-                linewidth=0.5,
-                **style,
-            )
-            for s in subdivisions:
+            for k in range(zmin, zmax + 1):
                 self.line(
-                    (xmin, j + s, plane),
-                    (xmax, j + s, plane),
-                    linewidth=0.25,
+                    (plane, ymin, k),
+                    (plane, ymax, k),
+                    linewidth=0.5,
                     **style,
                 )
+                if k < zmax:
+                    for s in subdivisions:
+                        self.line(
+                            (plane, ymin, k + s),
+                            (plane, ymax, k + s),
+                            linewidth=0.25,
+                            **style,
+                        )
 
-        if ticklabels:
-            # normalize angles so text is always readable
-            x_rot, x_flip = _readable_angle(self._axis_angle(0))
-            y_rot, y_flip = _readable_angle(self._axis_angle(1))
-            z_rot, z_flip = _readable_angle(self._axis_angle(2))
-            x_arrow_str = "$\\leftarrow x$" if x_flip else "$x \\rightarrow$"
-            y_arrow_str = "$\\leftarrow y$" if y_flip else "$y \\rightarrow$"
-            z_arrow_str = "$\\leftarrow z$" if z_flip else "$z \\rightarrow$"
-
-            # extend z axis label outward so it sits at the top of the
-            # z tick column in screen space (which end of the z range is
-            # "above" depends on the projection)
-            _, oy = self._3d_project(0, 0, 0)
-            _, zy = self._3d_project(0, 0, 1)
-            z_top = zmax + 1 if (zy - oy) >= 0 else zmin - 1
-
+            # --- y = yback face (xz grid) ---
+            plane = yback
             for i in range(xmin, xmax + 1):
+                self.line(
+                    (i, plane, zmin),
+                    (i, plane, zmax),
+                    linewidth=0.5,
+                    **style,
+                )
+                if i < xmax:
+                    for s in subdivisions:
+                        self.line(
+                            (i + s, plane, zmin),
+                            (i + s, plane, zmax),
+                            linewidth=0.25,
+                            **style,
+                        )
+            for k in range(zmin, zmax + 1):
+                self.line(
+                    (xmin, plane, k),
+                    (xmax, plane, k),
+                    linewidth=0.5,
+                    **style,
+                )
+                if k < zmax:
+                    for s in subdivisions:
+                        self.line(
+                            (xmin, plane, k + s),
+                            (xmax, plane, k + s),
+                            linewidth=0.25,
+                            **style,
+                        )
+
+            # --- z = zback face (xy grid) ---
+            plane = zback
+            for i in range(xmin, xmax + 1):
+                if i != xback:
+                    # skip edge shared with x-plane
+                    self.line(
+                        (i, ymin, plane),
+                        (i, ymax, plane),
+                        linewidth=0.5,
+                        **style,
+                    )
+                if i < xmax:
+                    for s in subdivisions:
+                        self.line(
+                            (i + s, ymin, plane),
+                            (i + s, ymax, plane),
+                            linewidth=0.25,
+                            **style,
+                        )
+            for j in range(ymin, ymax):
+                self.line(
+                    (xmin, j, plane),
+                    (xmax, j, plane),
+                    linewidth=0.5,
+                    **style,
+                )
+                for s in subdivisions:
+                    self.line(
+                        (xmin, j + s, plane),
+                        (xmax, j + s, plane),
+                        linewidth=0.25,
+                        **style,
+                    )
+
+            if ticklabels:
+                # normalize angles so text is always readable
+                x_rot, x_flip = _readable_angle(self._axis_angle(0))
+                y_rot, y_flip = _readable_angle(self._axis_angle(1))
+                z_rot, z_flip = _readable_angle(self._axis_angle(2))
+                x_arrow_str = (
+                    "$\\leftarrow x$" if x_flip else "$x \\rightarrow$"
+                )
+                y_arrow_str = (
+                    "$\\leftarrow y$" if y_flip else "$y \\rightarrow$"
+                )
+                z_arrow_str = (
+                    "$\\leftarrow z$" if z_flip else "$z \\rightarrow$"
+                )
+
+                # extend z axis label outward so it sits at the top of the
+                # z tick column in screen space (which end of the z range is
+                # "above" depends on the projection)
+                _, oy = self._3d_project(0, 0, 0)
+                _, zy = self._3d_project(0, 0, 1)
+                z_top = zmax + 1 if (zy - oy) >= 0 else zmin - 1
+
+                for i in range(xmin, xmax + 1):
+                    self.text(
+                        (i, yopp + yopp_off, zback),
+                        f"{i}",
+                        rotation=x_rot,
+                        **style,
+                    )
+                for j in range(ymin, ymax + 1):
+                    self.text(
+                        (xopp + xopp_off, j, zback),
+                        f"{j}",
+                        rotation=y_rot,
+                        **style,
+                    )
+                for k in range(zmin, zmax + 1):
+                    self.text(
+                        (xopp, yback + yback_off, k),
+                        f"{k}",
+                        rotation=z_rot,
+                        **style,
+                    )
+
                 self.text(
-                    (i, yopp + yopp_off, zback),
-                    f"{i}",
+                    (xmax + 1, yopp + yopp_off, zback),
+                    x_arrow_str,
                     rotation=x_rot,
                     **style,
                 )
-            for j in range(ymin, ymax + 1):
                 self.text(
-                    (xopp + xopp_off, j, zback),
-                    f"{j}",
+                    (xopp + xopp_off, ymax + 1, zback),
+                    y_arrow_str,
                     rotation=y_rot,
                     **style,
                 )
-            for k in range(zmin, zmax + 1):
                 self.text(
-                    (xopp, yback + yback_off, k),
-                    f"{k}",
+                    (xopp, yback + yback_off, z_top),
+                    z_arrow_str,
                     rotation=z_rot,
                     **style,
                 )
-
-            self.text(
-                (xmax + 1, yopp + yopp_off, zback),
-                x_arrow_str,
-                rotation=x_rot,
-                **style,
-            )
-            self.text(
-                (xopp + xopp_off, ymax + 1, zback),
-                y_arrow_str,
-                rotation=y_rot,
-                **style,
-            )
-            self.text(
-                (xopp, yback + yback_off, z_top),
-                z_arrow_str,
-                rotation=z_rot,
-                **style,
-            )
+        finally:
+            self._offset = saved_offset
 
     def scale_figsize(self, scale=1.0):
         """Scale this figure's size according to the plot limits, so that one
@@ -2454,7 +2662,7 @@ class Drawing:
         yrange = scale * abs(self._ymax - self._ymin)
         self.fig.set_size_inches(xrange, yrange)
 
-    def savefig(self, fname, dpi=300, bbox_inches="tight"):
+    def savefig(self, fname, dpi=300, bbox_inches="tight", **kwargs):
         """Save this drawing to a file, using matplotlib's savefig and some
         nicer defaults.
 
@@ -2467,8 +2675,11 @@ class Drawing:
         bbox_inches : str or Bbox, optional
             The bbox_inches parameter to pass to matplotlib's savefig.
             Default is 'tight'.
+        kwargs
+            Other options passed to ``matplotlib.figure.Figure.savefig``, such
+            as ``transparent`` or ``pad_inches``.
         """
-        self.fig.savefig(fname, dpi=dpi, bbox_inches=bbox_inches)
+        self.fig.savefig(fname, dpi=dpi, bbox_inches=bbox_inches, **kwargs)
 
 
 def parse_style_preset(presets, preset, **kwargs):
@@ -3282,6 +3493,15 @@ def get_rotator_and_inverse_3d(pa, pb):
     return forward, inverse
 
 
+def _check_coordinate_dimensions(coos):
+    ndims = {len(coo) for coo in coos}
+    if len(ndims) > 1:
+        raise ValueError(
+            "Can't mix 2D and 3D coordinates in one call, got "
+            f"coordinates of lengths {sorted(ndims)}."
+        )
+
+
 def shorten_line(pa, pb, amount):
     pa, pb = tuple(pa), tuple(pb)
     if pa == pb:
@@ -3324,6 +3544,7 @@ def shorten_path(coos, amount):
     except TypeError:
         start = end = amount
     coos = list(coos)
+    _check_coordinate_dimensions(coos)
     # both ends from the original points, so a large start can't flip the end
     first, _ = shorten_line(coos[0], coos[1], (start, 0))
     _, last = shorten_line(coos[-2], coos[-1], (0, end))

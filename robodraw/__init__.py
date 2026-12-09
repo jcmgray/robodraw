@@ -1,3 +1,10 @@
+"""Ergonomic, programmatic drawing of 2D and pseudo-3D diagrams, built on
+matplotlib.
+
+Documentation: https://robodraw.readthedocs.io
+Quickref: https://robodraw.readthedocs.io/en/latest/quickref/index.html
+"""
+
 from importlib.metadata import PackageNotFoundError as _PackageNotFoundError
 from importlib.metadata import version as _version
 

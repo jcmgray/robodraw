@@ -41,6 +41,28 @@ Things to check if new functionality is added:
 Please treat the [numpy AI policy](https://numpy.org/devdocs/dev/ai_policy.html) as a rough guide.
 
 
+## Quickref entries
+
+Entries live under `docs/quickref/` and follow the
+[quickref spec](quickref-spec.md).
+
+Project-specific details:
+
+- Run quickref tests with `pixi run -e test pytest tests/test_quickref.py`.
+- The test runs each entry's plain `python` fences in order in a fresh
+  namespace and temporary working directory, and skips fences tagged
+  `python quickref-skip`.
+- It also checks that every entry has one H1, every directory `index.md`
+  matches its immediate children (link list, one-line summaries, and hidden
+  toctree), `docs/llms.txt` matches the top-level topic indexes and summaries,
+  and relative links and anchors resolve.
+
+```{toctree}
+:hidden:
+
+quickref-spec
+```
+
 ## Development Setup
 
 `robodraw` uses [pixi](https://pixi.sh) to manage development

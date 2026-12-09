@@ -43,7 +43,7 @@ extensions = [
 ]
 
 nb_execution_mode = "off"
-myst_heading_anchors = 4
+myst_heading_anchors = 6
 myst_enable_extensions = [
     "amsmath",
     "colon_fence",
@@ -95,6 +95,11 @@ html_theme_options = {
 
 html_css_files = ["my-styles.css"]
 html_static_path = ["_static"]
+html_extra_path = ["llms.txt"]
+
+# keep the original extensions on copied source files
+html_copy_source = True
+html_sourcelink_suffix = ""
 html_favicon = "_static/robodraw.ico"
 
 pygments_style = "_pygments_light.MarianaLight"
