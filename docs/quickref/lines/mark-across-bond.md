@@ -1,6 +1,6 @@
 # Draw a mark across a bond
 
-Project both ends, then use `get_rotator_and_inverse` to work along
+Project both ends, then use [`get_rotator_and_inverse`](#get_rotator_and_inverse) to work along
 and across the bond. In these coordinates the bond starts at zero and
 runs along the x-axis. Convert the mark's ends back to screen coordinates.
 

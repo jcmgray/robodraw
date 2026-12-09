@@ -1,7 +1,7 @@
 # Put a label in the corner of a panel
 
-Use `label_ax(x, y, text)` for a label in axes coordinates or
-`label_fig(x, y, text)` for figure coordinates. In either case
+Use [`label_ax(x, y, text)`](#Drawing.label_ax) for a label in axes coordinates or
+[`label_fig(x, y, text)`](#Drawing.label_fig) for figure coordinates. In either case
 `(0, 0)` is the bottom left and `(1, 1)` is the top right.
 
 ```python

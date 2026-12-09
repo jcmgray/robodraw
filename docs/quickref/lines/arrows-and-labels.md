@@ -1,6 +1,6 @@
 # Add arrows and labels to a bond
 
-Pass `arrowhead=True` or a dictionary of options to `line` or `line_offset`.
+Pass `arrowhead=True` or a dictionary of options to [`line`](#Drawing.line) or [`line_offset`](#Drawing.line_offset).
 The arrowhead inherits the bond's style and sits on the shortened line (or
 the straight middle section of `line_offset`). Set `relative=False` in that
 dictionary for a fixed-size arrowhead, or pass `arrowhead=False` (since

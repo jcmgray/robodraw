@@ -1,6 +1,6 @@
 # Combine style presets
 
-Define styles in `Drawing(presets=...)` and apply them with `preset=`.
+Define styles in [`Drawing(presets=...)`](#Drawing) and apply them with `preset=`.
 Later presets override earlier ones. Keyword arguments override the presets.
 Omitting `preset` uses the preset named `None`. Use `preset=()` to skip
 all presets for one call.

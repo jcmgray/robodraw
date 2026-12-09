@@ -1,7 +1,7 @@
 # Reuse a color for each label
 
-`hash_to_color` gives the same label the same color each time.
-Use `darken_color` for a darker outline, or `robodraw.schematic.average_color`
+[`hash_to_color`](#hash_to_color) gives the same label the same color each time.
+Use [`darken_color`](#darken_color) for a darker outline, or [`robodraw.schematic.average_color`](#robodraw.schematic.average_color)
 to blend colors.
 
 ```python

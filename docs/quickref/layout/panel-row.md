@@ -1,7 +1,7 @@
 # Arrange panels in a row
 
-Draw the first panel and measure its width with `bounds()`. For equal-width
-panels, use `translate_screen` to move one panel width plus a gap for each
+Draw the first panel and measure its width with [`bounds()`](#Drawing.bounds). For equal-width
+panels, use [`translate_screen`](#Drawing.translate_screen) to move one panel width plus a gap for each
 step to the right.
 
 ```python

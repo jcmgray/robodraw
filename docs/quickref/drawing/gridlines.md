@@ -1,6 +1,6 @@
 # Add gridlines
 
-After drawing your elements, use `grid()` for 2D or `grid3d()` for 3D.
+After drawing your elements, use [`grid()`](#Drawing.grid) for 2D or [`grid3d()`](#Drawing.grid3d) for 3D.
 Set `margin` to leave space around the drawing. The grid labels show
 integer coordinates. Use `ticklabels=False` to hide them or
 `subdivisions=()` to draw only integer gridlines.

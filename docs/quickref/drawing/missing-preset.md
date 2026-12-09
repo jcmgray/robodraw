@@ -1,7 +1,7 @@
 # Drawing has no preset 'foo' yet
 
 `Drawing has no preset 'foo' yet.` means a preset name is missing from
-`d.presets`. Check the spelling, or define a new preset after creating the
+[`d.presets`](#Drawing.presets). Check the spelling, or define a new preset after creating the
 drawing with `d.presets["foo"] = {"color": "orange"}` before using
 `preset="foo"`. An unknown preset is skipped.
 

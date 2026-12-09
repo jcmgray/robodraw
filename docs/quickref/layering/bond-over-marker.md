@@ -2,7 +2,7 @@
 
 Set `zorder_aggregate="min"` on the bond to draw it at the farther
 endpoint's depth. Give the bond a lower `zorder_delta` than either marker.
-For `line` and `circle`, the defaults already put the line below a marker at
+For [`line`](#Drawing.line) and [`circle`](#Drawing.circle), the defaults already put the line below a marker at
 equal depth.
 
 ```python

@@ -1,9 +1,9 @@
 # Highlight a group of points
 
-Use `patch_around` to draw a padded convex outline. Set `facecolor`,
+Use [`patch_around`](#Drawing.patch_around) to draw a padded convex outline. Set `facecolor`,
 `edgecolor`, and `linestyle` for a solid shape. The convex hull spans any
-inward corners. To keep those corners, pass the outline to `shape` or
-`patch`.
+inward corners. To keep those corners, pass the outline to [`shape`](#Drawing.shape) or
+[`patch`](#Drawing.patch).
 
 ```python
 from robodraw import Drawing

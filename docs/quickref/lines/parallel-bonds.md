@@ -1,6 +1,6 @@
 # Draw parallel bonds
 
-Call `line_offset` with a different `offset` for each bond. The offset
+Call [`line_offset`](#Drawing.line_offset) with a different `offset` for each bond. The offset
 is a fraction of the projected length by default. `midlength` sets the
 length of the straight middle section, and `smoothing` rounds the bends
 (straight middle section and `smoothing` since v0.1.1).

@@ -1,6 +1,6 @@
 # Create and save a drawing
 
-Create a `Drawing`, add elements, then call `savefig`. It defaults to
+Create a [`Drawing`](#Drawing), add elements, then call [`savefig`](#Drawing.savefig). It defaults to
 300 DPI and crops the output to fit. Pass extra Matplotlib options like
 `transparent=True` or `pad_inches=0.1` directly to `savefig` (since v0.1.1).
 

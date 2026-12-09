@@ -1,7 +1,7 @@
 # Offset a bond label
 
-For a label on the bond, use `text_between`. For a small offset, add a
-trailing newline, as in `d.line(a, b, text="label\n")`. The empty second
+For a label on the bond, use [`text_between`](#Drawing.text_between). For a small offset, add a
+trailing newline, as in [`d.line(a, b, text="label\n")`](#Drawing.line). The empty second
 line leaves the visible text above the bond. For an exact gap, project
 the endpoints and move the label perpendicular to the bond.
 

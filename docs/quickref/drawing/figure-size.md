@@ -1,6 +1,6 @@
 # Size the figure to fit the drawing
 
-Call `scale_figsize(scale)` after adding all elements and grids. It sets
+Call [`scale_figsize(scale)`](#Drawing.scale_figsize) after adding all elements and grids. It sets
 the figure size in inches from the drawing's width and height in screen
 coordinates, multiplied by `scale`. If you pass your own axes, it resizes
 the whole figure. See [text bounds](../layout/text-bounds.md) for how labels

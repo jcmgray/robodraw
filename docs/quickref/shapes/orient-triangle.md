@@ -1,7 +1,7 @@
 # Point a triangle along a bond
 
 Project both endpoints to find the bond's angle on screen.
-`regular_polygon` measures `orientation` in radians from vertical, so
+[`regular_polygon`](#Drawing.regular_polygon) measures `orientation` in radians from vertical, so
 subtract `pi / 2` from the angle returned by `atan2`.
 
 ```python

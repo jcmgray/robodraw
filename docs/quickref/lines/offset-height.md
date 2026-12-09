@@ -1,6 +1,6 @@
 # Keep offset bond height consistent
 
-With `relative=True` (the default), `line_offset` takes `offset` as a
+With `relative=True` (the default), [`line_offset`](#Drawing.line_offset) takes `offset` as a
 fraction of the full projected bond length. Shortening moves the ends along
 the bends and keeps the straight middle at that original offset (since v0.1.1).
 

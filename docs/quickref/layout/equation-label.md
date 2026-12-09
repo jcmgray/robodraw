@@ -1,6 +1,6 @@
 # Place an equation to the left of a drawing
 
-Draw the geometry first, then use `bounds()` to find its left edge and
+Draw the geometry first, then use [`bounds()`](#Drawing.bounds) to find its left edge and
 vertical midpoint. Right-align the equation to leave a gap at that edge.
 The bounds are in screen coordinates, so pass `project=False`.
 

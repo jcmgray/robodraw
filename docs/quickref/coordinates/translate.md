@@ -1,7 +1,7 @@
 # Translate before or after projection
 
-Use `translate(dx, dy, dz)` to move geometry before projection and scaling,
-or `translate_screen(dx, dy)` to move elements in 2D screen space after
+Use [`translate(dx, dy, dz)`](#Drawing.translate) to move geometry before projection and scaling,
+or [`translate_screen(dx, dy)`](#Drawing.translate_screen) to move elements in 2D screen space after
 projection.
 
 Both work the same way: calling either directly sets a lasting offset
